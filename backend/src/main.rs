@@ -2,9 +2,11 @@ use axum::{
     routing::get,
     Router,
 };
+use std::sync::Arc;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 mod health;
+mod ai;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -51,9 +53,69 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
+    // Initialize AI infrastructure
+    let router = Arc::new(detonai_ai_orchestrator::ModelRouter::new());
+    let manager = Arc::new(detonai_ai_orchestrator::ProviderManager::new(Arc::clone(&router)));
+
+    // Register default local provider if configured
+    if !cfg.llm.providers.is_empty() {
+        for (name, pc) in &cfg.llm.providers {
+            let provider: Arc<dyn detonai_llm_core::LlmProvider> =
+                match pc.provider_type.as_str() {
+                    "openai_compatible" | "vllm" => {
+                        Arc::new(detonai_llm_providers::OpenAICompatibleProvider::new(
+                            detonai_llm_core::ProviderConfig {
+                                name: name.clone(),
+                                provider_type: pc.provider_type.clone(),
+                                invoke_url: pc.invoke_url.clone(),
+                                model_name: pc.model_name.clone(),
+                                api_key: if pc.api_key.is_empty() {
+                                    None
+                                } else {
+                                    Some(pc.api_key.clone())
+                                },
+                                enabled: pc.enabled,
+                                capabilities: Default::default(),
+                                request_timeout_seconds: cfg.llm.request_timeout_seconds,
+                                max_retries: cfg.llm.max_retries,
+                            },
+                        ))
+                    }
+                    "ollama" => {
+                        Arc::new(detonai_llm_providers::OllamaProvider::new(
+                            detonai_llm_core::ProviderConfig {
+                                name: name.clone(),
+                                provider_type: pc.provider_type.clone(),
+                                invoke_url: pc.invoke_url.clone(),
+                                model_name: pc.model_name.clone(),
+                                api_key: if pc.api_key.is_empty() {
+                                    None
+                                } else {
+                                    Some(pc.api_key.clone())
+                                },
+                                enabled: pc.enabled,
+                                capabilities: Default::default(),
+                                request_timeout_seconds: cfg.llm.request_timeout_seconds,
+                                max_retries: cfg.llm.max_retries,
+                            },
+                        ))
+                    }
+                    _ => continue,
+                };
+            router.register_provider(name.clone(), provider).await;
+        }
+    }
+
+    // Set up routing from config
+    for (task, provider) in &cfg.llm.routing {
+        router.set_route(task.clone(), provider.clone()).await;
+    }
+    router.set_default(Some(cfg.llm.default_provider.clone())).await;
+
     let app = Router::new()
         .route("/health", get(health::health))
         .route("/api/v1/system/health", get(health::health))
+        .merge(ai::routes(ai::AiState { router, manager }))
         .fallback(root_handler);
 
     let listener = tokio::net::TcpListener::bind(cfg.addr()).await?;
