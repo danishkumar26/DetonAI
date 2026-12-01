@@ -1,0 +1,12 @@
+[package]
+name = "detonai-config"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = { workspace = true }
+toml = { workspace = true }
+config = { workspace = true }
+tracing = { workspace = true }
+thiserror = "1"
+detonai-common = { path = "../common" }

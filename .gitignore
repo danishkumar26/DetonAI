@@ -1,0 +1,42 @@
+# DetonAI - Malware Analysis Platform
+# Do not commit secrets, malware samples, or build artifacts.
+
+# Secrets / config
+config/config.toml
+.env
+.env.local
+*.env
+*.env.*
+
+# Build artifacts
+/target
+/target/
+**/*.rs.bak
+
+# Node
+frontend/node_modules
+frontend/.vite
+frontend/dist
+frontend/.env
+frontend/.env.local
+frontend/build
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Misc
+coverage/
+*.pdb
+cargo-*

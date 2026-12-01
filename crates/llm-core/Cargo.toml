@@ -1,0 +1,11 @@
+[package]
+name = "detonai-llm-core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+async-trait = "0.1"
+anyhow = { workspace = true }
+futures-util = { workspace = true }

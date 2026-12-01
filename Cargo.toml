@@ -1,0 +1,71 @@
+[workspace]
+name = "DetonAI"
+resolver = "3"
+members = [
+    "crates/common",
+    "crates/config",
+    "crates/llm-core",
+    "crates/llm-providers",
+    "crates/ai-orchestrator",
+    "crates/evidence-engine",
+    "crates/analysis-core",
+    "crates/static-analysis",
+    "crates/dynamic-analysis",
+    "crates/vm-manager",
+    "crates/worker-agent",
+    "crates/plugin-sdk",
+    "crates/reporting",
+    "crates/security-policy",
+    "backend",
+    "agents/static-analyst",
+    "agents/process-analyst",
+    "agents/network-analyst",
+    "agents/behavior-analyst",
+    "agents/threat-intelligence",
+    "agents/reverse-engineering",
+    "agents/report-generator",
+    "agents/reviewer",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+
+[workspace.dependencies]
+# Core
+anyhow = "1"
+tokio = { version = "1", features = ["full"] }
+axum = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+# Config / secrets
+toml = "0.8"
+config = "0.14"
+
+# Database
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "migrate", "json"] }
+
+# HTTP client
+reqwest = { version = "0.12", features = ["json"] }
+
+# SSE / WebSocket
+tokio-tungstenite = "0.21"
+futures-util = "0.3"
+
+# Testing
+dev = { workspace = true, package = "dev" }
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 16
+panic = "abort"
+
+[profile.dev]
+opt-level = 1

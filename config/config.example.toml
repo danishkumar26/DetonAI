@@ -1,0 +1,50 @@
+[application]
+name = "DetonAI"
+environment = "development"
+log_level = "info"
+
+[server]
+host = "127.0.0.1"
+port = 8080
+
+[llm]
+default_provider = "local"
+request_timeout_seconds = 120
+max_retries = 3
+enable_streaming = true
+
+[llm.providers.local]
+provider_type = "openai_compatible"
+invoke_url = "http://localhost:11434/v1"
+model_name = "your-model"
+api_key = ""
+enabled = true
+supports_streaming = true
+supports_tools = false
+
+[llm.providers.cloud]
+provider_type = "openai_compatible"
+invoke_url = "https://your-provider.example/v1"
+model_name = "your-model"
+api_key = "YOUR_API_KEY"
+enabled = false
+supports_streaming = true
+supports_tools = true
+
+[llm.routing]
+static_analysis = "local"
+behavior_analysis = "cloud"
+network_analysis = "local"
+reverse_engineering = "cloud"
+report_generation = "cloud"
+reviewer = "local"
+
+[analysis]
+default_network_mode = "offline"
+max_file_size_mb = 100
+default_timeout_seconds = 600
+
+[security]
+require_tls = true
+allow_external_ai = false
+allow_external_intelligence = false

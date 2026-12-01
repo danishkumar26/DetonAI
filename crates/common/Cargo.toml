@@ -1,0 +1,12 @@
+[package]
+name = "detonai-common"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+chrono = { workspace = true, features = ["serde"] }
+tracing = { workspace = true }
+thiserror = "1"
