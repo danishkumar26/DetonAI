@@ -1,5 +1,7 @@
 //! AI orchestration engine: model routing, provider management, fallback.
 
+pub mod agent_types;
+
 use detonai_llm_core::*;
 use detonai_llm_providers::OpenAICompatibleProvider;
 use serde::{Deserialize, Serialize};

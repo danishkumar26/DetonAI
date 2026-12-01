@@ -4,3 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+async-trait = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+detonai-ai-orchestrator = { path = "../../crates/ai-orchestrator" }
