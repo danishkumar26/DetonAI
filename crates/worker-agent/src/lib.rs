@@ -1,7 +1,6 @@
 //! Worker agent: sandbox worker runtime.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct WorkerAgent;
 
 impl WorkerAgent {

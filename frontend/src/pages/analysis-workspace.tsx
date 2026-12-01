@@ -1,5 +1,5 @@
 import { useParams } from 'react-router-dom'
-import { LayoutDashboard, Activity, Network, Layers, File, Clock, Monitor, Bot, ShieldAlert } from 'lucide-react'
+import { Activity, Network, Layers, File, Clock, Monitor, Bot, ShieldAlert } from 'lucide-react'
 
 const TABS = [
   { key: 'overview', label: 'Overview', icon: Activity },

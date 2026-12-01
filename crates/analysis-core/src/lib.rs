@@ -1,7 +1,6 @@
 //! Analysis core: shared analysis types and pipelines.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct AnalysisCore;
 
 impl AnalysisCore {

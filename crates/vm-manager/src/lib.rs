@@ -1,7 +1,6 @@
 //! VM manager: QEMU/KVM guest lifecycle.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct VmManager;
 
 impl VmManager {

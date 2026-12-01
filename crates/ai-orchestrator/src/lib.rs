@@ -1,6 +1,5 @@
 //! AI orchestration engine: model routing, provider management, fallback.
 
-use detonai_common::*;
 use detonai_llm_core::*;
 use detonai_llm_providers::OpenAICompatibleProvider;
 use serde::{Deserialize, Serialize};
@@ -49,10 +48,6 @@ impl ModelRouter {
             providers: RwLock::new(HashMap::new()),
             local_only_mode: RwLock::new(false),
         }
-    }
-
-    pub fn default() -> Self {
-        Self::new()
     }
 
     /// Register a provider.
@@ -157,7 +152,10 @@ impl ModelRouter {
     /// Check if a provider is considered "local" (e.g., Ollama, localhost).
     async fn is_local_provider(&self, name: &str) -> bool {
         let providers = self.providers.read().await;
-        providers.get(name).map(|p| p.name().contains("ollama") || p.name().contains("local")).unwrap_or(false)
+        providers
+            .get(name)
+            .map(|p| p.name().contains("ollama") || p.name().contains("local"))
+            .unwrap_or(false)
     }
 
     /// List all registered provider names.
@@ -180,14 +178,12 @@ impl Default for ModelRouter {
 /// Provider manager: lifecycle operations (add, edit, remove, enable, disable, test).
 pub struct ProviderManager {
     providers: RwLock<HashMap<String, ProviderConfig>>,
-    router: Arc<ModelRouter>,
 }
 
 impl ProviderManager {
-    pub fn new(router: Arc<ModelRouter>) -> Self {
+    pub fn new() -> Self {
         Self {
             providers: RwLock::new(HashMap::new()),
-            router,
         }
     }
 
@@ -223,7 +219,9 @@ impl ProviderManager {
     /// Enable or disable a provider.
     pub async fn set_enabled(&self, name: &str, enabled: bool) -> anyhow::Result<()> {
         let mut providers = self.providers.write().await;
-        let config = providers.get_mut(name).ok_or_else(|| anyhow::anyhow!("provider '{}' not found", name))?;
+        let config = providers
+            .get_mut(name)
+            .ok_or_else(|| anyhow::anyhow!("provider '{}' not found", name))?;
         config.enabled = enabled;
         Ok(())
     }
@@ -241,7 +239,9 @@ impl ProviderManager {
     /// Test a provider connection (health check).
     pub async fn test_connection(&self, name: &str) -> anyhow::Result<ProviderHealthResult> {
         let providers = self.providers.read().await;
-        let config = providers.get(name).ok_or_else(|| anyhow::anyhow!("provider '{}' not found", name))?;
+        let config = providers
+            .get(name)
+            .ok_or_else(|| anyhow::anyhow!("provider '{}' not found", name))?;
         let provider_type = config.provider_type.clone();
         let invoke_url = config.invoke_url.clone();
         let model_name = config.model_name.clone();
@@ -279,6 +279,6 @@ impl ProviderManager {
 
 impl Default for ProviderManager {
     fn default() -> Self {
-        Self::new(Arc::new(ModelRouter::new()))
+        Self::new()
     }
 }

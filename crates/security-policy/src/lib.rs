@@ -1,7 +1,6 @@
 //! Security policy engine: authorization and sandbox policy.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct SecurityPolicy;
 
 impl SecurityPolicy {

@@ -1,7 +1,6 @@
 //! Investigation reviewer agent.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct Reviewer;
 
 impl Reviewer {

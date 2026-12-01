@@ -1,7 +1,6 @@
 //! Process analysis agent.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct ProcessAnalyst;
 
 impl ProcessAnalyst {

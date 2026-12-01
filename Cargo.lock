@@ -314,73 +314,40 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 [[package]]
 name = "detonai-agent-behavior-analyst"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-agent-network-analyst"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-agent-process-analyst"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-agent-report-generator"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-agent-reverse-eng"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-agent-reviewer"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-agent-static-analyst"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-agent-threat-intel"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-ai-orchestrator"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "detonai-common",
  "detonai-llm-core",
  "detonai-llm-providers",
  "serde",
@@ -391,10 +358,6 @@ dependencies = [
 [[package]]
 name = "detonai-analysis-core"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-backend"
@@ -424,7 +387,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "tracing",
  "uuid",
 ]
 
@@ -433,7 +395,6 @@ name = "detonai-config"
 version = "0.1.0"
 dependencies = [
  "config",
- "detonai-common",
  "serde",
  "thiserror",
  "toml",
@@ -443,18 +404,10 @@ dependencies = [
 [[package]]
 name = "detonai-dynamic-analysis"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-evidence-engine"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-llm-core"
@@ -483,50 +436,26 @@ dependencies = [
 [[package]]
 name = "detonai-plugin-sdk"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-reporting"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-security-policy"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-static-analysis"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-vm-manager"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "detonai-worker-agent"
 version = "0.1.0"
-dependencies = [
- "detonai-common",
- "serde",
-]
 
 [[package]]
 name = "displaydoc"

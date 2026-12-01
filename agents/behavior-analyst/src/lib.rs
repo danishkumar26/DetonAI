@@ -1,7 +1,6 @@
 //! Behavioral analysis agent.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct BehaviorAnalyst;
 
 impl BehaviorAnalyst {

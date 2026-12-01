@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Upload, FileText, ShieldAlert, Info } from 'lucide-react'
+import { Upload, ShieldAlert, Info } from 'lucide-react'
 
 const NETWORK_MODES = [
   { value: 'offline', label: 'Offline (no network)' },

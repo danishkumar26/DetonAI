@@ -1,7 +1,6 @@
 //! Static analysis agent.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct StaticAnalyst;
 
 impl StaticAnalyst {

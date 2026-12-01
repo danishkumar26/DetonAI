@@ -1,7 +1,6 @@
 //! Report generator: JSON/HTML/PDF report output.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct ReportGenerator;
 
 impl ReportGenerator {

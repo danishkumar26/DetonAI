@@ -1,7 +1,7 @@
 use config::{Config, File};
 use serde::Deserialize;
-use tracing::{info, warn};
 use std::path::Path;
+use tracing::{info, warn};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct AppConfig {
@@ -85,7 +85,9 @@ impl AppConfig {
                 .try_parsing(true),
         );
 
-        let settings = builder.build().map_err(|e| ConfigError::Load(e.to_string()))?;
+        let settings = builder
+            .build()
+            .map_err(|e| ConfigError::Load(e.to_string()))?;
         let cfg: AppConfig = settings
             .try_deserialize()
             .map_err(|e| ConfigError::Load(e.to_string()))?;

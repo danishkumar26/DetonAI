@@ -1,5 +1,4 @@
-import { Bot, MessageCircle, Clock, FileText } from 'lucide-react'
-
+import { Bot } from 'lucide-react'
 const EXAMPLES = [
   'What did this sample do?',
   'Why is this process suspicious?',

@@ -1,7 +1,6 @@
 //! Reverse engineering agent.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct ReverseEng;
 
 impl ReverseEng {

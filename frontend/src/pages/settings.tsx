@@ -1,4 +1,4 @@
-import { Settings as SettingsIcon, ShieldAlert, Key, Layout } from 'lucide-react'
+import { ShieldAlert, Key, Layout } from 'lucide-react'
 
 export default function Settings() {
   return (

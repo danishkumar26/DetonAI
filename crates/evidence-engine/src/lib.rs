@@ -1,7 +1,6 @@
 //! Evidence engine: normalized event storage and retrieval.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct EvidenceEngine;
 
 impl EvidenceEngine {

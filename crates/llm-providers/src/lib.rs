@@ -17,7 +17,9 @@ impl OpenAICompatibleProvider {
     pub fn new(config: ProviderConfig) -> Self {
         Self {
             client: Client::builder()
-                .timeout(std::time::Duration::from_secs(config.request_timeout_seconds))
+                .timeout(std::time::Duration::from_secs(
+                    config.request_timeout_seconds,
+                ))
                 .build()
                 .expect("failed to build HTTP client"),
             config,
@@ -25,7 +27,10 @@ impl OpenAICompatibleProvider {
     }
 
     fn chat_completions_url(&self) -> String {
-        format!("{}/chat/completions", self.config.invoke_url.trim_end_matches('/'))
+        format!(
+            "{}/chat/completions",
+            self.config.invoke_url.trim_end_matches('/')
+        )
     }
 
     fn models_url(&self) -> String {
@@ -35,14 +40,11 @@ impl OpenAICompatibleProvider {
     /// Mask the API key for logging/display.
     pub fn masked_api_key(&self) -> String {
         match &self.config.api_key {
-            Some(key) if !key.is_empty() => {
+            Some(key) if !key.is_empty() && key.len() > 4 => {
                 let len = key.len();
-                if len <= 4 {
-                    "****".into()
-                } else {
-                    format!("****{}", &key[len - 4..])
-                }
+                format!("****{}", key.get(len - 4..).unwrap_or(""))
             }
+            Some(_) => "****".into(),
             _ => "not set".into(),
         }
     }
@@ -176,21 +178,19 @@ impl LlmProvider for OpenAICompatibleProvider {
                 let text = String::from_utf8_lossy(&chunk);
                 for line in text.lines() {
                     let line = line.trim();
-                    if line.starts_with("data: ") {
-                        let payload = &line[6..];
+                    if let Some(payload) = line.strip_prefix("data: ") {
                         if payload == "[DONE]" {
                             continue;
                         }
-                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) {
-                            if let Some(content) = value
+                        if let Ok(value) = serde_json::from_str::<serde_json::Value>(payload)
+                            && let Some(content) = value
                                 .get("choices")
                                 .and_then(|c| c.get(0))
                                 .and_then(|c| c.get("delta"))
                                 .and_then(|d| d.get("content"))
                                 .and_then(|c| c.as_str())
-                            {
-                                yield Ok(content.to_string());
-                            }
+                        {
+                            yield Ok(content.to_string());
                         }
                     }
                 }
@@ -211,7 +211,9 @@ impl OllamaProvider {
     pub fn new(config: ProviderConfig) -> Self {
         Self {
             client: Client::builder()
-                .timeout(std::time::Duration::from_secs(config.request_timeout_seconds))
+                .timeout(std::time::Duration::from_secs(
+                    config.request_timeout_seconds,
+                ))
                 .build()
                 .expect("failed to build HTTP client"),
             config,

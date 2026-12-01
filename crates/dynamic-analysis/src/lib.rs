@@ -1,7 +1,6 @@
 //! Dynamic analysis engine.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct DynamicAnalyzer;
 
 impl DynamicAnalyzer {

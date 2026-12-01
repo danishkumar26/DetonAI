@@ -1,5 +1,4 @@
 import { Activity, BarChart3, FileCheck, ShieldCheck, Terminal, Zap } from 'lucide-react'
-import { Card, card } from '../components/card'
 
 const STATS = [
   { label: 'Total Analyses', value: '0', icon: Activity, color: 'text-slate-400' },

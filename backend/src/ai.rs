@@ -1,11 +1,11 @@
 //! AI provider and orchestration API handlers.
 
 use axum::{
+    Router,
     extract::{Json, State},
     http::StatusCode,
-    response::{IntoResponse, Response},
+    response::IntoResponse,
     routing::{get, post},
-    Router,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -29,20 +29,18 @@ impl Clone for AiState {
 
 pub fn routes(state: AiState) -> Router {
     Router::new()
-        .route("/api/v1/ai/providers", get(list_providers).post(add_provider))
         .route(
-            "/api/v1/ai/providers/test",
-            post(test_provider),
+            "/api/v1/ai/providers",
+            get(list_providers).post(add_provider),
         )
+        .route("/api/v1/ai/providers/test", post(test_provider))
         .route("/api/v1/ai/analyze", post(analyze))
         .route("/api/v1/ai/chat", post(chat))
         .route("/api/v1/ai/agents", get(list_agents))
         .with_state(state)
 }
 
-async fn list_providers(
-    State(state): State<AiState>,
-) -> impl IntoResponse {
+async fn list_providers(State(state): State<AiState>) -> impl IntoResponse {
     let configs = state.manager.list_configs().await;
     // Mask API keys before sending to frontend
     let masked: Vec<_> = configs
@@ -72,10 +70,7 @@ async fn test_provider(
     State(state): State<AiState>,
     Json(payload): Json<serde_json::Value>,
 ) -> impl IntoResponse {
-    let name = payload
-        .get("name")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    let name = payload.get("name").and_then(|v| v.as_str()).unwrap_or("");
     match state.manager.test_connection(name).await {
         Ok(result) => (StatusCode::OK, Json(json!(result))),
         Err(e) => (

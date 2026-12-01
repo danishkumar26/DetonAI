@@ -9,4 +9,3 @@ toml = { workspace = true }
 config = { workspace = true }
 tracing = { workspace = true }
 thiserror = "1"
-detonai-common = { path = "../common" }

@@ -1,7 +1,6 @@
 //! Report generation agent.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct ReportGenerator;
 
 impl ReportGenerator {

@@ -1,7 +1,6 @@
 //! Threat intelligence agent.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct ThreatIntel;
 
 impl ThreatIntel {

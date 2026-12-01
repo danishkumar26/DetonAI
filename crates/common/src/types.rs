@@ -1,6 +1,6 @@
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-use chrono::{DateTime, Utc};
 
 /// A submitted file sample awaiting or undergoing analysis.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -47,17 +47,12 @@ pub enum AnalysisProfile {
     StaticAndDynamic,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub enum NetworkMode {
+    #[default]
     Offline,
     Simulated,
     ControlledResearch,
-}
-
-impl Default for NetworkMode {
-    fn default() -> Self {
-        NetworkMode::Offline
-    }
 }
 
 /// A normalized analysis event from a guest or static analyzer.
@@ -72,23 +67,26 @@ pub struct AnalysisEvent {
 }
 
 /// A verdict for an analysis.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub enum Verdict {
+    #[default]
+    Unknown,
     Malicious,
     Suspicious,
     Benign,
-    Unknown,
     Failed,
 }
 
-impl Default for Verdict {
-    fn default() -> Self {
-        Verdict::Unknown
-    }
-}
-
 impl Sample {
-    pub fn new(tenant_id: Uuid, object_id: String, filename: String, mime_type: Option<String>, size_bytes: u64, sha256: String, sha512: String) -> Self {
+    pub fn new(
+        tenant_id: Uuid,
+        object_id: String,
+        filename: String,
+        mime_type: Option<String>,
+        size_bytes: u64,
+        sha256: String,
+        sha512: String,
+    ) -> Self {
         Self {
             id: Uuid::new_v4(),
             tenant_id,

@@ -7,7 +7,6 @@ edition = "2024"
 serde = { workspace = true }
 serde_json = { workspace = true }
 anyhow = { workspace = true }
-detonai-common = { path = "../common" }
 detonai-llm-core = { path = "../llm-core" }
 detonai-llm-providers = { path = "../llm-providers" }
 tokio = { workspace = true, features = ["sync"] }

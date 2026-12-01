@@ -1,7 +1,6 @@
 //! Plugin SDK: versioned plugin interfaces.
 
-use detonai_common::*;
-
+#[derive(Default)]
 pub struct PluginSdk;
 
 impl PluginSdk {
