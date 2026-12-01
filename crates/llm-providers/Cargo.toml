@@ -6,4 +6,6 @@ edition = "2024"
 [dependencies]
 serde = { workspace = true }
 reqwest = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
 detonai-llm-core = { path = "../llm-core" }

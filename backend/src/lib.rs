@@ -1,6 +1,3 @@
-//! Shared error conversion for the backend.
+//! Shared error re-export for the backend.
 
-use detonai_common::AppError;
-
-// Re-export for use in handlers.
 pub use detonai_common::AppError;
