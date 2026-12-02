@@ -4,6 +4,7 @@ use axum::{
     Router,
     extract::{Json, State},
     http::StatusCode,
+    middleware,
     response::IntoResponse,
     routing::get,
 };
@@ -30,7 +31,7 @@ impl Clone for AiState {
 
 #[allow(dead_code)]
 pub fn routes(state: AiState) -> Router {
-    Router::new()
+    let admin = Router::new()
         .route(
             "/api/v1/ai/providers",
             get(list_providers).post(add_provider),
@@ -39,10 +40,13 @@ pub fn routes(state: AiState) -> Router {
             "/api/v1/ai/providers/test",
             axum::routing::post(test_provider),
         )
+        .route_layer(middleware::from_fn(crate::auth::admin_middleware));
+    let analyst = Router::new()
         .route("/api/v1/ai/analyze", axum::routing::post(analyze))
         .route("/api/v1/ai/chat", axum::routing::post(chat))
         .route("/api/v1/ai/agents", get(list_agents))
-        .with_state(state)
+        .route_layer(middleware::from_fn(crate::auth::analyst_middleware));
+    admin.merge(analyst).with_state(state)
 }
 
 #[allow(dead_code)]
@@ -66,9 +70,9 @@ pub async fn add_provider(
 ) -> impl IntoResponse {
     match state.manager.add_provider(config.clone()).await {
         Ok(()) => (StatusCode::CREATED, Json(json!({ "status": "added" }))),
-        Err(e) => (
+        Err(_) => (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": e.to_string() })),
+            Json(json!({ "error": "invalid provider configuration" })),
         ),
     }
 }
@@ -81,9 +85,9 @@ pub async fn test_provider(
     let name = payload.get("name").and_then(|v| v.as_str()).unwrap_or("");
     match state.manager.test_connection(name).await {
         Ok(result) => (StatusCode::OK, Json(json!(result))),
-        Err(e) => (
+        Err(_) => (
             StatusCode::BAD_REQUEST,
-            Json(json!({ "error": e.to_string() })),
+            Json(json!({ "error": "provider is unavailable or invalid" })),
         ),
     }
 }

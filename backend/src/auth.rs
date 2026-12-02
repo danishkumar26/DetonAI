@@ -1,269 +1,402 @@
-//! Authentication and authorization middleware.
-//!
-//! JWT-based stateless authentication. Users log in with credentials and
-//! receive a signed JWT. Protected endpoints require a valid `Authorization:
-//! Bearer <token>` header. Claims include user ID, username, role, and tenant.
-
+//! Authentication and server-side role authorization.
 use axum::{
     Router,
-    extract::{Request, State},
+    extract::{ConnectInfo, Request, State},
     http::{StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Json},
-    routing::get,
+    routing::post,
 };
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    collections::{HashMap, HashSet},
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-/// JWT signing key (loaded from env `DETONAI_JWT_SECRET`).
-/// Fails startup if missing or insecure (less than 32 bytes).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Admin,
+    Analyst,
+    Viewer,
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct UserRecord {
+    pub id: String,
+    pub username: String,
+    pub password_hash: String,
+    pub role: Role,
+    pub tenant_id: String,
+}
 pub struct AuthState {
     pub encoding_key: EncodingKey,
     pub decoding_key: DecodingKey,
-    #[allow(dead_code)]
-    pub jwt_secret: String,
-    /// Revoked token jti claims (token revocation list).
-    pub revoked_tokens: std::sync::RwLock<std::collections::HashSet<String>>,
+    users: HashMap<String, UserRecord>,
+    revoked_tokens: Mutex<HashSet<String>>,
+    revocation_file: PathBuf,
+    login_attempts: Mutex<HashMap<String, Vec<u64>>>,
+    api_attempts: Mutex<HashMap<String, Vec<u64>>>,
 }
-
-/// Claims embedded in the JWT.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Claims {
-    pub sub: String, // user ID
+    pub sub: String,
     pub username: String,
-    pub role: String, // "admin", "analyst", "viewer"
+    pub role: Role,
     pub tenant_id: String,
-    pub exp: usize,          // expiration (unix seconds)
-    pub iat: usize,          // issued at
-    pub jti: Option<String>, // JWT ID for revocation
+    pub exp: usize,
+    pub iat: usize,
+    pub jti: String,
 }
-
-/// Login request body.
 #[derive(Deserialize)]
 pub struct LoginRequest {
     pub username: String,
     pub password: String,
 }
-
-/// Login response body.
 #[derive(Serialize)]
 pub struct LoginResponse {
     pub token: String,
     pub token_type: String,
     pub expires_in: u64,
 }
-
-/// Current user extracted from JWT.
 #[derive(Clone, Debug)]
 pub struct CurrentUser {
     pub user_id: String,
     pub username: String,
-    pub role: String,
+    pub role: Role,
     pub tenant_id: String,
 }
 
 impl AuthState {
-    /// Create a new AuthState from a JWT secret.
-    /// Returns an error if the secret is missing or insecure (less than 32 bytes).
     pub fn new(secret: &str) -> anyhow::Result<Self> {
-        if secret.is_empty() {
-            anyhow::bail!("DETONAI_JWT_SECRET must be set");
+        let revocation_file = std::env::var_os("DETONAI_REVOKED_TOKENS_FILE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("data/revoked-tokens.json"));
+        Self::with_revocation_file(secret, revocation_file)
+    }
+
+    fn with_revocation_file(secret: &str, revocation_file: PathBuf) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            secret.len() >= 32,
+            "DETONAI_JWT_SECRET must be at least 32 bytes"
+        );
+        let configured: Vec<UserRecord> = std::env::var("DETONAI_USERS_JSON")
+            .ok()
+            .map(|v| serde_json::from_str(&v))
+            .transpose()?
+            .unwrap_or_default();
+        let mut users: HashMap<String, UserRecord> = configured
+            .into_iter()
+            .map(|u| (u.username.clone(), u))
+            .collect();
+        if let (Ok(username), Ok(password_hash)) = (
+            std::env::var("DETONAI_ADMIN_USER"),
+            std::env::var("DETONAI_ADMIN_PASSWORD_HASH"),
+        ) {
+            users.entry(username.clone()).or_insert(UserRecord {
+                id: format!("user:{username}"),
+                username,
+                password_hash,
+                role: Role::Admin,
+                tenant_id: "default".into(),
+            });
         }
-        if secret.len() < 32 {
-            anyhow::bail!("DETONAI_JWT_SECRET must be at least 32 characters");
-        }
+        let revoked = match std::fs::read(&revocation_file) {
+            Ok(b) => serde_json::from_slice(&b)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => HashSet::new(),
+            Err(e) => return Err(e.into()),
+        };
         Ok(Self {
-            encoding_key: EncodingKey::from_secret(secret.as_ref()),
-            decoding_key: DecodingKey::from_secret(secret.as_ref()),
-            jwt_secret: secret.to_string(),
-            revoked_tokens: std::sync::RwLock::new(std::collections::HashSet::new()),
+            encoding_key: EncodingKey::from_secret(secret.as_bytes()),
+            decoding_key: DecodingKey::from_secret(secret.as_bytes()),
+            users,
+            revoked_tokens: Mutex::new(revoked),
+            revocation_file,
+            login_attempts: Mutex::new(HashMap::new()),
+            api_attempts: Mutex::new(HashMap::new()),
         })
     }
-
-    pub fn create_token(
-        &self,
-        user_id: &str,
-        username: &str,
-        role: &str,
-        tenant_id: &str,
-    ) -> anyhow::Result<String> {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as usize;
-        let jti = uuid::Uuid::new_v4().to_string();
-        let claims = Claims {
-            sub: user_id.to_string(),
-            username: username.to_string(),
-            role: role.to_string(),
-            tenant_id: tenant_id.to_string(),
-            exp: now + 3600, // 1 hour
-            iat: now,
-            jti: Some(jti.clone()),
-        };
-        let token = encode(&Header::new(Algorithm::HS256), &claims, &self.encoding_key)?;
-        Ok(token)
+    pub fn create_token(&self, user: &UserRecord) -> anyhow::Result<String> {
+        let now = unix_time()? as usize;
+        Ok(encode(
+            &Header::new(Algorithm::HS256),
+            &Claims {
+                sub: user.id.clone(),
+                username: user.username.clone(),
+                role: user.role,
+                tenant_id: user.tenant_id.clone(),
+                exp: now + 3600,
+                iat: now,
+                jti: uuid::Uuid::new_v4().to_string(),
+            },
+            &self.encoding_key,
+        )?)
     }
-
     pub fn verify_token(&self, token: &str) -> anyhow::Result<Claims> {
-        let token_data = decode::<Claims>(
+        let c = decode::<Claims>(
             token,
             &self.decoding_key,
             &Validation::new(Algorithm::HS256),
-        )?;
-        let claims = token_data.claims;
-
-        // Check revocation
-        if let Some(ref jti) = claims.jti
-            && self.revoked_tokens.read().unwrap().contains(jti)
+        )?
+        .claims;
+        if self
+            .revoked_tokens
+            .lock()
+            .map_err(|_| anyhow::anyhow!("revocation lock poisoned"))?
+            .contains(&c.jti)
         {
-            anyhow::bail!("token has been revoked");
+            anyhow::bail!("revoked token")
         }
-
-        Ok(claims)
+        let u = self
+            .users
+            .get(&c.username)
+            .ok_or_else(|| anyhow::anyhow!("unknown user"))?;
+        anyhow::ensure!(
+            c.sub == u.id && c.role == u.role && c.tenant_id == u.tenant_id,
+            "claims do not match user store"
+        );
+        Ok(c)
+    }
+    pub fn revoke_token(&self, jti: &str) -> anyhow::Result<()> {
+        let mut set = self
+            .revoked_tokens
+            .lock()
+            .map_err(|_| anyhow::anyhow!("revocation lock poisoned"))?;
+        set.insert(jti.into());
+        if let Some(p) = self.revocation_file.parent() {
+            std::fs::create_dir_all(p)?;
+        }
+        let tmp = self.revocation_file.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_vec(&*set)?)?;
+        std::fs::rename(tmp, &self.revocation_file)?;
+        Ok(())
+    }
+    fn authenticate(&self, name: &str, password: &str) -> Option<&UserRecord> {
+        let u = self.users.get(name)?;
+        bcrypt::verify(password, &u.password_hash)
+            .ok()
+            .filter(|v| *v)
+            .map(|_| u)
+    }
+    fn login_allowed(&self, ip: &str) -> bool {
+        let now = unix_time().unwrap_or_default();
+        let Ok(mut attempts) = self.login_attempts.lock() else {
+            return false;
+        };
+        let list = attempts.entry(ip.into()).or_default();
+        list.retain(|t| now.saturating_sub(*t) < 60);
+        if list.len() >= 10 {
+            return false;
+        }
+        list.push(now);
+        true
     }
 
-    /// Revoke a token by its JTI claim.
-    pub fn revoke_token(&self, jti: &str) {
-        self.revoked_tokens.write().unwrap().insert(jti.to_string());
+    fn api_request_allowed(&self, ip: &str) -> bool {
+        let now = unix_time().unwrap_or_default();
+        let Ok(mut attempts) = self.api_attempts.lock() else {
+            return false;
+        };
+        let recent = attempts.entry(ip.to_owned()).or_default();
+        recent.retain(|time| now.saturating_sub(*time) < 60);
+        if recent.len() >= 120 {
+            return false;
+        }
+        recent.push(now);
+        if attempts.len() > 4096 {
+            attempts.retain(|_, requests| !requests.is_empty());
+        }
+        true
     }
-
-    /// Check if a token is revoked.
-    #[allow(dead_code)]
-    pub fn is_revoked(&self, jti: &str) -> bool {
-        self.revoked_tokens.read().unwrap().contains(jti)
+    #[cfg(test)]
+    pub(crate) fn add_test_user(&mut self, user: UserRecord) {
+        self.users.insert(user.username.clone(), user);
+    }
+    #[cfg(test)]
+    pub(crate) fn test_user(&self, username: &str) -> Option<&UserRecord> {
+        self.users.get(username)
+    }
+    #[cfg(test)]
+    pub(crate) fn set_test_revocation_path(&mut self, path: PathBuf) {
+        self.revocation_file = path;
     }
 }
-
-/// Extract bearer token from Authorization header.
-fn extract_bearer_token(headers: &axum::http::HeaderMap) -> Option<String> {
-    let auth = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    auth.strip_prefix("Bearer ")
-        .map(|stripped| stripped.to_string())
+fn unix_time() -> anyhow::Result<u64> {
+    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
-
-/// Auth middleware: requires a valid JWT on protected routes.
+fn bearer(h: &axum::http::HeaderMap) -> Option<&str> {
+    h.get(header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .strip_prefix("Bearer ")
+}
 pub async fn auth_middleware(
     State(auth): State<Arc<AuthState>>,
     mut request: Request,
     next: Next,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let token = match extract_bearer_token(request.headers()) {
-        Some(t) => t,
-        None => return Err(StatusCode::UNAUTHORIZED),
-    };
-
-    let claims = match auth.verify_token(&token) {
-        Ok(c) => c,
-        Err(_) => return Err(StatusCode::UNAUTHORIZED),
-    };
-
-    // Check expiration
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as usize)
-        .unwrap_or(0);
-    if claims.exp < now {
-        return Err(StatusCode::UNAUTHORIZED);
+    let ip = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(addr)| addr.ip().to_string())
+        .unwrap_or_else(|| "unknown".to_owned());
+    if !auth.api_request_allowed(&ip) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
     }
-
-    // Inject user into request extensions for downstream handlers
+    let c = auth
+        .verify_token(bearer(request.headers()).ok_or(StatusCode::UNAUTHORIZED)?)
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
     request.extensions_mut().insert(CurrentUser {
-        user_id: claims.sub,
-        username: claims.username,
-        role: claims.role,
-        tenant_id: claims.tenant_id,
+        user_id: c.sub,
+        username: c.username,
+        role: c.role,
+        tenant_id: c.tenant_id,
     });
-
     Ok(next.run(request).await)
 }
-
-/// Extract current user from request extensions.
-pub fn current_user(request: &Request) -> Option<CurrentUser> {
-    request.extensions().get::<CurrentUser>().cloned()
+pub async fn admin_middleware(
+    request: Request,
+    next: Next,
+) -> Result<impl IntoResponse, StatusCode> {
+    authorize(request, next, &[Role::Admin]).await
 }
-
-/// POST /api/v1/auth/login
+pub async fn analyst_middleware(
+    request: Request,
+    next: Next,
+) -> Result<impl IntoResponse, StatusCode> {
+    authorize(request, next, &[Role::Admin, Role::Analyst]).await
+}
+async fn authorize(
+    request: Request,
+    next: Next,
+    roles: &[Role],
+) -> Result<impl IntoResponse, StatusCode> {
+    if !request
+        .extensions()
+        .get::<CurrentUser>()
+        .is_some_and(|u| roles.contains(&u.role))
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(next.run(request).await)
+}
+pub fn current_user(r: &Request) -> Option<CurrentUser> {
+    r.extensions().get::<CurrentUser>().cloned()
+}
 async fn login(
     State(auth): State<Arc<AuthState>>,
-    Json(payload): Json<LoginRequest>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Json(p): Json<LoginRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    // Validate credentials against the configured user store.
-    // Passwords are verified using bcrypt hashes stored in the database.
-    // For now, accept a single admin user from env `DETONAI_ADMIN_USER` and
-    // `DETONAI_ADMIN_PASSWORD_HASH` (bcrypt hash). No default credentials.
-    let expected_user =
-        std::env::var("DETONAI_ADMIN_USER").expect("DETONAI_ADMIN_USER must be set");
-    let expected_hash = std::env::var("DETONAI_ADMIN_PASSWORD_HASH")
-        .expect("DETONAI_ADMIN_PASSWORD_HASH must be set");
-
-    if payload.username != expected_user {
-        return Err(StatusCode::UNAUTHORIZED);
+    if !auth.login_allowed(&addr.ip().to_string()) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
     }
-
-    if !bcrypt::verify(&payload.password, &expected_hash).unwrap_or(false) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-
+    let u = auth
+        .authenticate(&p.username, &p.password)
+        .ok_or(StatusCode::UNAUTHORIZED)?;
     let token = auth
-        .create_token("user-1", &payload.username, "admin", "tenant-1")
+        .create_token(u)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
     Ok((
         StatusCode::OK,
         Json(LoginResponse {
             token,
-            token_type: "Bearer".to_string(),
+            token_type: "Bearer".into(),
             expires_in: 3600,
         }),
     ))
 }
-
-/// POST /api/v1/auth/logout
 async fn logout(
     State(auth): State<Arc<AuthState>>,
-    request: Request,
+    r: Request,
 ) -> Result<impl IntoResponse, StatusCode> {
-    // Revoke the token by extracting its JTI claim
-    let token = match extract_bearer_token(request.headers()) {
-        Some(t) => t,
-        None => return Err(StatusCode::UNAUTHORIZED),
-    };
-    match auth.verify_token(&token) {
-        Ok(claims) => {
-            if let Some(jti) = claims.jti {
-                auth.revoke_token(&jti);
-            }
-        }
-        Err(_) => return Err(StatusCode::UNAUTHORIZED),
-    }
-
+    let c = auth
+        .verify_token(bearer(r.headers()).ok_or(StatusCode::UNAUTHORIZED)?)
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    auth.revoke_token(&c.jti)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok((
         StatusCode::OK,
-        Json(serde_json::json!({ "status": "logged out" })),
+        Json(serde_json::json!({"status":"logged out"})),
     ))
 }
-
-/// GET /api/v1/auth/me
-async fn me(
-    State(_auth): State<Arc<AuthState>>,
-    request: Request,
-) -> Result<impl IntoResponse, StatusCode> {
-    let user = current_user(&request).ok_or(StatusCode::UNAUTHORIZED)?;
+async fn me(r: Request) -> Result<impl IntoResponse, StatusCode> {
+    let u = current_user(&r).ok_or(StatusCode::UNAUTHORIZED)?;
     Ok((
         StatusCode::OK,
-        Json(serde_json::json!({
-            "user_id": user.user_id,
-            "username": user.username,
-            "role": user.role,
-            "tenant_id": user.tenant_id,
-        })),
+        Json(
+            serde_json::json!({"user_id":u.user_id,"username":u.username,"role":u.role,"tenant_id":u.tenant_id}),
+        ),
     ))
 }
-
-pub fn routes(auth: Arc<AuthState>) -> Router {
+pub fn public_routes() -> Router<Arc<AuthState>> {
+    Router::new().route("/api/v1/auth/login", post(login))
+}
+pub fn authenticated_routes() -> Router<Arc<AuthState>> {
     Router::new()
-        .route("/api/v1/auth/login", axum::routing::post(login))
-        .route("/api/v1/auth/logout", axum::routing::post(logout))
-        .route("/api/v1/auth/me", get(me))
-        .with_state(auth)
+        .route("/api/v1/auth/logout", post(logout))
+        .route("/api/v1/auth/me", axum::routing::get(me))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn state() -> AuthState {
+        let mut s = AuthState::new("01234567890123456789012345678901").unwrap();
+        s.revocation_file =
+            std::env::temp_dir().join(format!("detonai-revoked-{}.json", uuid::Uuid::new_v4()));
+        s.add_test_user(UserRecord {
+            id: "u1".into(),
+            username: "tester".into(),
+            password_hash: bcrypt::hash("test-password", 4).unwrap(),
+            role: Role::Analyst,
+            tenant_id: "t1".into(),
+        });
+        s
+    }
+    #[test]
+    fn rejects_expired_malformed_invalid_and_revoked_tokens_and_persists_revocation() {
+        let s = state();
+        let u = s.users.get("tester").unwrap();
+        let claim = |exp, jti: &str| Claims {
+            sub: u.id.clone(),
+            username: u.username.clone(),
+            role: u.role,
+            tenant_id: u.tenant_id.clone(),
+            exp,
+            iat: 1,
+            jti: jti.into(),
+        };
+        let expired = encode(
+            &Header::new(Algorithm::HS256),
+            &claim(1, "old"),
+            &s.encoding_key,
+        )
+        .unwrap();
+        assert!(s.verify_token(&expired).is_err());
+        assert!(s.verify_token("malformed").is_err());
+        let other = EncodingKey::from_secret(b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        let bad = encode(
+            &Header::new(Algorithm::HS256),
+            &claim(usize::MAX, "bad"),
+            &other,
+        )
+        .unwrap();
+        assert!(s.verify_token(&bad).is_err());
+        let token = s.create_token(u).unwrap();
+        let jti = s.verify_token(&token).unwrap().jti;
+        s.revoke_token(&jti).unwrap();
+        assert!(s.verify_token(&token).is_err());
+        let mut restarted = AuthState::with_revocation_file(
+            "01234567890123456789012345678901",
+            s.revocation_file.clone(),
+        )
+        .unwrap();
+        restarted.add_test_user(u.clone());
+        assert!(restarted.verify_token(&token).is_err());
+        let _ = std::fs::remove_file(&s.revocation_file);
+    }
 }

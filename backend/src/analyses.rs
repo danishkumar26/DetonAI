@@ -1,19 +1,26 @@
 //! Analysis job API routes.
 
-use axum::{Router, extract::Json, http::StatusCode, response::IntoResponse, routing::get};
+use axum::{
+    Router, extract::Json, http::StatusCode, middleware, response::IntoResponse, routing::get,
+};
 use serde_json::json;
 
 #[allow(dead_code)]
 pub struct AnalysisState;
 
 pub fn routes() -> Router {
-    Router::new()
-        .route("/api/v1/analyses", get(list_analyses).post(create_analysis))
+    let reads = Router::new()
+        .route("/api/v1/analyses", get(list_analyses))
+        .route("/api/v1/analyses/:id", get(get_analysis))
+        .route("/api/v1/analyses/:id/events", get(get_analysis_events));
+    let writes = Router::new()
+        .route("/api/v1/analyses", axum::routing::post(create_analysis))
         .route(
             "/api/v1/analyses/:id",
-            get(get_analysis).delete(cancel_analysis),
+            axum::routing::delete(cancel_analysis),
         )
-        .route("/api/v1/analyses/:id/events", get(get_analysis_events))
+        .route_layer(middleware::from_fn(crate::auth::analyst_middleware));
+    reads.merge(writes)
 }
 
 async fn list_analyses() -> impl IntoResponse {

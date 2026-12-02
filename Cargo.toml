@@ -49,7 +49,7 @@ config = "0.14"
 bcrypt = "0.13"
 jsonwebtoken = "9"
 ring = "0.17"
-tower = "0.5"
+tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.5", features = ["timeout", "trace", "cors", "limit"] }
 
 sha2 = "0.10"

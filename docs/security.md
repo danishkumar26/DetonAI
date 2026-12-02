@@ -44,6 +44,14 @@ The gateway enforces policy independently of AI.
 - Tenant isolation; RBAC; private analysis sessions; sample ownership
 - Resource quotas; audit logging; secure sessions; rate limiting; worker authorization
 
+## API authentication configuration
+
+Set `DETONAI_JWT_SECRET` to a random secret of at least 32 bytes. Configure users with `DETONAI_USERS_JSON`, a JSON array of records containing `id`, `username`, `password_hash` (bcrypt), `role` (`admin`, `analyst`, or `viewer`), and `tenant_id`. The existing single-admin environment variables `DETONAI_ADMIN_USER` and `DETONAI_ADMIN_PASSWORD_HASH` remain supported. The API has no default credentials.
+
+Set `DETONAI_ALLOWED_ORIGINS` to a comma-separated list of exact browser origins. Login allows 10 attempts per source IP per minute, and authenticated API requests are limited to 120 per IP per minute. JWT revocations are written to `DETONAI_REVOKED_TOKENS_FILE`, defaulting to `data/revoked-tokens.json`; keep that file on persistent storage. This local revocation file is suitable for a single API instance only.
+
+Current sample and analysis endpoints are placeholders without a resource database. Resource ownership and tenant filtering must be added when persistent sample and analysis storage is implemented. Public health endpoints do not have per-IP rate limiting.
+
 ## AI never controls
 
 - Hypervisor settings, worker host commands, network containment, credentials, application infrastructure, security policy, or other users' samples

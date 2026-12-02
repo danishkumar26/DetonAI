@@ -130,30 +130,30 @@ async fn main() -> anyhow::Result<()> {
         .set_default(Some(cfg.llm.default_provider.clone()))
         .await;
 
-    // Public routes (no auth required)
-    let public = Router::new()
-        .route("/health", get(health::health))
-        .route("/api/v1/system/health", get(health::health))
-        .merge(auth::routes(Arc::clone(&auth_state)))
-        .merge(analyses::routes())
-        .merge(samples::routes())
-        .merge(workers::routes());
+    let ai_routes = ai::routes(ai::AiState {
+        router: Arc::clone(&router),
+        manager: Arc::clone(&_manager),
+    });
 
-    // Protected routes (require auth)
-    let protected = Router::new().route_layer(middleware::from_fn_with_state(
-        Arc::clone(&auth_state),
-        auth::auth_middleware,
-    ));
+    let allowed_origins: Vec<axum::http::HeaderValue> = std::env::var("DETONAI_ALLOWED_ORIGINS")
+        .unwrap_or_else(|_| "http://localhost:5173,http://127.0.0.1:5173".to_string())
+        .split(',')
+        .map(str::trim)
+        .filter(|origin| !origin.is_empty())
+        .map(str::parse)
+        .collect::<Result<_, _>>()?;
 
     // Compose: public routes first, then protected.
-    let app = Router::new()
-        .merge(public)
-        .merge(protected)
+    let app = app_routes(Arc::clone(&auth_state), ai_routes)
         .layer(TraceLayer::new_for_http())
         .layer(
             CorsLayer::new()
-                .allow_origin(tower_http::cors::AllowOrigin::any())
-                .allow_methods([axum::http::Method::GET, axum::http::Method::POST])
+                .allow_origin(allowed_origins)
+                .allow_methods([
+                    axum::http::Method::GET,
+                    axum::http::Method::POST,
+                    axum::http::Method::DELETE,
+                ])
                 .allow_headers([
                     axum::http::header::CONTENT_TYPE,
                     axum::http::header::AUTHORIZATION,
@@ -164,16 +164,255 @@ async fn main() -> anyhow::Result<()> {
         ))
         .layer(TimeoutLayer::new(Duration::from_secs(
             cfg.llm.request_timeout_seconds,
-        )))
-        .fallback(root_handler);
+        )));
 
     let listener = tokio::net::TcpListener::bind(cfg.addr()).await?;
     tracing::info!("DetonAI backend listening on {}", cfg.addr());
 
-    axum::serve(listener, app).await?;
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .await?;
     Ok(())
+}
+
+fn app_routes(auth_state: Arc<auth::AuthState>, ai_routes: Router) -> Router {
+    // Only health and login are public.
+    let public = Router::new()
+        .route("/health", get(health::health))
+        .route("/api/v1/system/health", get(health::health))
+        .merge(auth::public_routes().with_state(Arc::clone(&auth_state)));
+    // Every authenticated endpoint is composed before auth middleware is applied.
+    let protected = Router::new()
+        .merge(auth::authenticated_routes().with_state(Arc::clone(&auth_state)))
+        .merge(analyses::routes())
+        .merge(samples::routes())
+        .merge(workers::routes())
+        .merge(ai_routes)
+        .route_layer(middleware::from_fn_with_state(
+            auth_state,
+            auth::auth_middleware,
+        ));
+    Router::new()
+        .merge(public)
+        .merge(protected)
+        .fallback(root_handler)
 }
 
 async fn root_handler() -> &'static str {
     "DetonAI backend. See /health and /api/v1/system/health"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{
+        body::Body,
+        http::{Request, header},
+    };
+    use tower::ServiceExt;
+
+    fn test_auth() -> (Arc<auth::AuthState>, String, String) {
+        let mut state = auth::AuthState::new("integration-test-secret-0123456789").unwrap();
+        state.set_test_revocation_path(
+            std::env::temp_dir().join(format!("detonai-api-revoked-{}.json", uuid::Uuid::new_v4())),
+        );
+        let hash = bcrypt::hash("correct horse battery", 4).unwrap();
+        for (name, role) in [
+            ("viewer", auth::Role::Viewer),
+            ("analyst", auth::Role::Analyst),
+        ] {
+            state.add_test_user(auth::UserRecord {
+                id: name.into(),
+                username: name.into(),
+                password_hash: hash.clone(),
+                role,
+                tenant_id: "tenant-a".into(),
+            });
+        }
+        let viewer = state
+            .create_token(state.test_user("viewer").unwrap())
+            .unwrap();
+        let analyst = state
+            .create_token(state.test_user("analyst").unwrap())
+            .unwrap();
+        (Arc::new(state), viewer, analyst)
+    }
+
+    async fn send(
+        app: Router,
+        method: &str,
+        uri: &str,
+        token: Option<&str>,
+    ) -> axum::response::Response {
+        let mut req = Request::builder().method(method).uri(uri);
+        req = req.header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        app.oneshot(req.body(Body::from("{}")).unwrap())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn public_auth_routes_and_role_boundaries_are_enforced() {
+        let (state, viewer, analyst) = test_auth();
+        let ai_routes = ai::routes(ai::AiState {
+            router: Arc::new(detonai_ai_orchestrator::ModelRouter::new()),
+            manager: Arc::new(detonai_ai_orchestrator::ProviderManager::new()),
+        });
+        let app = app_routes(Arc::clone(&state), ai_routes).layer(
+            CorsLayer::new()
+                .allow_origin(tower_http::cors::AllowOrigin::list([
+                    axum::http::HeaderValue::from_static("http://localhost:5173"),
+                ]))
+                .allow_methods([axum::http::Method::GET, axum::http::Method::POST])
+                .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION]),
+        );
+        assert_eq!(
+            send(app.clone(), "GET", "/health", None).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send(app.clone(), "GET", "/api/v1/system/health", None)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send(app.clone(), "GET", "/api/v1/analyses", None)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(app.clone(), "GET", "/api/v1/samples", None)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(app.clone(), "GET", "/api/v1/workers", None)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(app.clone(), "GET", "/api/v1/ai/agents", None)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(app.clone(), "GET", "/api/v1/auth/me", None)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(app.clone(), "GET", "/api/v1/auth/me", Some("invalid"))
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(app.clone(), "POST", "/api/v1/auth/logout", None)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(app.clone(), "GET", "/api/v1/auth/me", Some(&viewer))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send(app.clone(), "POST", "/api/v1/analyses", Some(&viewer))
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(app.clone(), "POST", "/api/v1/samples", Some(&viewer))
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(app.clone(), "POST", "/api/v1/workers", Some(&viewer))
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(app.clone(), "POST", "/api/v1/ai/providers", Some(&viewer))
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send(app.clone(), "POST", "/api/v1/analyses", Some(&analyst))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send(app.clone(), "POST", "/api/v1/auth/logout", Some(&analyst))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send(app.clone(), "GET", "/api/v1/auth/me", Some(&analyst))
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        let login_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/auth/login")
+            .extension(axum::extract::ConnectInfo(
+                "127.0.0.1:3000".parse::<std::net::SocketAddr>().unwrap(),
+            ))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"username":"analyst","password":"correct horse battery"}"#,
+            ))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(login_req).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let invalid_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/auth/login")
+            .extension(axum::extract::ConnectInfo(
+                "127.0.0.1:3001".parse::<std::net::SocketAddr>().unwrap(),
+            ))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(r#"{"username":"analyst","password":"wrong"}"#))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(invalid_req).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        let cors_req = Request::builder()
+            .method("OPTIONS")
+            .uri("/health")
+            .header(header::ORIGIN, "https://unapproved.example")
+            .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+            .body(Body::empty())
+            .unwrap();
+        let cors_response = app.oneshot(cors_req).await.unwrap();
+        assert!(
+            !cors_response
+                .headers()
+                .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        );
+    }
 }

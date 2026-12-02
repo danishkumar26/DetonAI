@@ -3,6 +3,7 @@
 
 # Secrets / config
 config/config.toml
+data/revoked-tokens.json
 .env
 .env.local
 *.env

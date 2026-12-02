@@ -1,16 +1,22 @@
 //! Sample management API routes.
 
-use axum::{Router, extract::Json, http::StatusCode, response::IntoResponse, routing::get};
+use axum::{
+    Router, extract::Json, http::StatusCode, middleware, response::IntoResponse, routing::get,
+};
 use serde_json::json;
 
 #[allow(dead_code)]
 pub struct SampleState;
 
 pub fn routes() -> Router {
-    Router::new()
-        .route("/api/v1/samples", get(list_samples).post(upload_sample))
+    let reads = Router::new()
+        .route("/api/v1/samples", get(list_samples))
         .route("/api/v1/samples/:id", get(get_sample))
-        .route("/api/v1/samples/:id/metadata", get(get_sample_metadata))
+        .route("/api/v1/samples/:id/metadata", get(get_sample_metadata));
+    let writes = Router::new()
+        .route("/api/v1/samples", axum::routing::post(upload_sample))
+        .route_layer(middleware::from_fn(crate::auth::analyst_middleware));
+    reads.merge(writes)
 }
 
 async fn list_samples() -> impl IntoResponse {

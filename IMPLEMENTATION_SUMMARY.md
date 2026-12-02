@@ -116,19 +116,17 @@ Providers registered from `config/config.toml` at startup.
 
 ---
 
-## Security Fixes Applied
+## Authentication and Security Status
 
-- JWT-based authentication with HS256 signing
-- JWT secret required via `DETONAI_JWT_SECRET` env var (min 32 chars, fails startup if missing/insecure)
-- bcrypt password verification (no plaintext comparison, no admin/admin defaults)
-- Token revocation via JTI claim blocklist
-- Auth middleware applied to protected routes
-- CORS with restricted origins (localhost:5173 only)
-- Request body limits (configurable via `max_file_size_mb`)
-- Request timeouts (configurable via `request_timeout_seconds`)
-- HTTP request tracing
-- Docker Compose: credentials from env vars (no hardcoded secrets), ports restricted to 127.0.0.1, Redis requires password
-- CI: dependency audits fail CI (no `|| true` suppression)
+Public endpoints are health and login. Logout, `/me`, analyses, samples, workers, and AI routes are composed behind JWT authentication. HS256 JWTs require a configured 32-byte secret. Login verifies bcrypt hashes from server-side `DETONAI_USERS_JSON` records or the configured admin username/hash; role and tenant claims are checked against those records on each request.
+
+Viewer roles have read-only route access. Analyst/admin roles can create analyses and samples; only admins can change workers or AI providers. Login attempts are limited per remote IP to 10 per minute, and authenticated API requests to 120 per IP per minute. CORS uses `DETONAI_ALLOWED_ORIGINS` (default: localhost and 127.0.0.1 on port 5173). The API retains configured request size and timeout limits.
+
+Revoked JWT IDs are persisted atomically to `data/revoked-tokens.json` by default, configurable with `DETONAI_REVOKED_TOKENS_FILE`. This survives a single backend restart when the file is on persistent storage. It is not shared across multiple backend instances.
+
+The repository has no persistent user/resource database. Sample and analysis handlers remain placeholders, so ownership enforcement for stored resources is not implemented. Public health endpoints do not have per-IP rate limiting. Sample upload remains a JSON placeholder rather than a file upload pipeline.
+
+CI uses `npm ci` with the checked-in lockfile and runs Clippy with warnings denied. Dependency audit steps are configured to fail on audit errors.
 
 ---
 
@@ -151,13 +149,15 @@ Providers registered from `config/config.toml` at startup.
 
 | Check | Status |
 |-------|--------|
-| `cargo check` | Clean (0 errors, 0 warnings) |
-| `cargo clippy --all-targets` | Clean (0 warnings) |
-| `cargo fmt --check` | Clean |
-| `cargo test` | Passes |
-| `npm run lint` (ESLint v9) | Clean (0 errors) |
-| `npm run test` (Vitest) | Passes |
-| `npm run build` | Passes |
+| `cargo fmt --all -- --check` | Passed |
+| `cargo check --workspace` | Could not compile: this Windows environment has no `link.exe` (MSVC linker) |
+| `cargo test --workspace` | Could not compile: this Windows environment has no `link.exe` (MSVC linker) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Could not compile: this Windows environment has no `link.exe` (MSVC linker) |
+| `npm ci` | Passed with `--install-strategy=shallow` in this Windows environment |
+| `npm run lint` | Passed |
+| `npm run test` | Passed (1 test) |
+| `npm run build` | Passed (Vite reports the existing large-chunk advisory) |
+| `npm audit --audit-level=moderate` | Passed (0 vulnerabilities after upgrading Vitest and Zod) |
 
 ---
 
