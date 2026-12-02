@@ -88,13 +88,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cargo audit || true
+      - run: cargo audit
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
       - run: npm install
         working-directory: frontend
-      - run: npm audit --audit-level=moderate || true
+      - run: npm audit --audit-level=moderate
         working-directory: frontend
 
   codeql:

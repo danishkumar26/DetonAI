@@ -4,11 +4,11 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: detonai
-      POSTGRES_PASSWORD: detonai
-      POSTGRES_DB: detonai
+      POSTGRES_USER: ${POSTGRES_USER:-detonai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-detonai}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - detonai_postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -19,12 +19,13 @@ services:
 
   redis:
     image: redis:7-alpine
+    command: redis-server --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD must be set} --bind 127.0.0.1
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - detonai_redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -33,11 +34,11 @@ services:
     image: minio/minio:latest
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: detonai
-      MINIO_ROOT_PASSWORD: detonai
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-detonai}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - detonai_minio_data:/data
     healthcheck:
@@ -64,3 +65,7 @@ volumes:
   detonai_postgres_data:
   detonai_redis_data:
   detonai_minio_data:
+
+networks:
+  detonai-internal:
+    driver: bridge

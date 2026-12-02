@@ -17,11 +17,15 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// JWT signing key (loaded from env `DETONAI_JWT_SECRET` or a default).
-#[derive(Clone)]
+/// JWT signing key (loaded from env `DETONAI_JWT_SECRET`).
+/// Fails startup if missing or insecure (less than 32 bytes).
 pub struct AuthState {
     pub encoding_key: EncodingKey,
     pub decoding_key: DecodingKey,
+    #[allow(dead_code)]
+    pub jwt_secret: String,
+    /// Revoked token jti claims (token revocation list).
+    pub revoked_tokens: std::sync::RwLock<std::collections::HashSet<String>>,
 }
 
 /// Claims embedded in the JWT.
@@ -31,8 +35,9 @@ pub struct Claims {
     pub username: String,
     pub role: String, // "admin", "analyst", "viewer"
     pub tenant_id: String,
-    pub exp: usize, // expiration (unix seconds)
-    pub iat: usize, // issued at
+    pub exp: usize,          // expiration (unix seconds)
+    pub iat: usize,          // issued at
+    pub jti: Option<String>, // JWT ID for revocation
 }
 
 /// Login request body.
@@ -60,11 +65,21 @@ pub struct CurrentUser {
 }
 
 impl AuthState {
-    pub fn new(secret: &str) -> Self {
-        Self {
+    /// Create a new AuthState from a JWT secret.
+    /// Returns an error if the secret is missing or insecure (less than 32 bytes).
+    pub fn new(secret: &str) -> anyhow::Result<Self> {
+        if secret.is_empty() {
+            anyhow::bail!("DETONAI_JWT_SECRET must be set");
+        }
+        if secret.len() < 32 {
+            anyhow::bail!("DETONAI_JWT_SECRET must be at least 32 characters");
+        }
+        Ok(Self {
             encoding_key: EncodingKey::from_secret(secret.as_ref()),
             decoding_key: DecodingKey::from_secret(secret.as_ref()),
-        }
+            jwt_secret: secret.to_string(),
+            revoked_tokens: std::sync::RwLock::new(std::collections::HashSet::new()),
+        })
     }
 
     pub fn create_token(
@@ -75,6 +90,7 @@ impl AuthState {
         tenant_id: &str,
     ) -> anyhow::Result<String> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as usize;
+        let jti = uuid::Uuid::new_v4().to_string();
         let claims = Claims {
             sub: user_id.to_string(),
             username: username.to_string(),
@@ -82,6 +98,7 @@ impl AuthState {
             tenant_id: tenant_id.to_string(),
             exp: now + 3600, // 1 hour
             iat: now,
+            jti: Some(jti.clone()),
         };
         let token = encode(&Header::new(Algorithm::HS256), &claims, &self.encoding_key)?;
         Ok(token)
@@ -93,7 +110,27 @@ impl AuthState {
             &self.decoding_key,
             &Validation::new(Algorithm::HS256),
         )?;
-        Ok(token_data.claims)
+        let claims = token_data.claims;
+
+        // Check revocation
+        if let Some(ref jti) = claims.jti
+            && self.revoked_tokens.read().unwrap().contains(jti)
+        {
+            anyhow::bail!("token has been revoked");
+        }
+
+        Ok(claims)
+    }
+
+    /// Revoke a token by its JTI claim.
+    pub fn revoke_token(&self, jti: &str) {
+        self.revoked_tokens.write().unwrap().insert(jti.to_string());
+    }
+
+    /// Check if a token is revoked.
+    #[allow(dead_code)]
+    pub fn is_revoked(&self, jti: &str) -> bool {
+        self.revoked_tokens.read().unwrap().contains(jti)
     }
 }
 
@@ -151,14 +188,19 @@ async fn login(
     Json(payload): Json<LoginRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
     // Validate credentials against the configured user store.
-    // In production this checks a hashed password in the database.
-    // For now, accept a single admin user from env `DETONAI_ADMIN_USER` /
-    // `DETONAI_ADMIN_PASSWORD` (or default admin/admin for first setup).
-    let expected_user = std::env::var("DETONAI_ADMIN_USER").unwrap_or_else(|_| "admin".to_string());
-    let expected_pass =
-        std::env::var("DETONAI_ADMIN_PASSWORD").unwrap_or_else(|_| "admin".to_string());
+    // Passwords are verified using bcrypt hashes stored in the database.
+    // For now, accept a single admin user from env `DETONAI_ADMIN_USER` and
+    // `DETONAI_ADMIN_PASSWORD_HASH` (bcrypt hash). No default credentials.
+    let expected_user =
+        std::env::var("DETONAI_ADMIN_USER").expect("DETONAI_ADMIN_USER must be set");
+    let expected_hash = std::env::var("DETONAI_ADMIN_PASSWORD_HASH")
+        .expect("DETONAI_ADMIN_PASSWORD_HASH must be set");
 
-    if payload.username != expected_user || payload.password != expected_pass {
+    if payload.username != expected_user {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    if !bcrypt::verify(&payload.password, &expected_hash).unwrap_or(false) {
         return Err(StatusCode::UNAUTHORIZED);
     }
 
@@ -177,12 +219,28 @@ async fn login(
 }
 
 /// POST /api/v1/auth/logout
-async fn logout() -> impl IntoResponse {
-    // Stateless JWT: logout is client-side (discard token).
-    (
+async fn logout(
+    State(auth): State<Arc<AuthState>>,
+    request: Request,
+) -> Result<impl IntoResponse, StatusCode> {
+    // Revoke the token by extracting its JTI claim
+    let token = match extract_bearer_token(request.headers()) {
+        Some(t) => t,
+        None => return Err(StatusCode::UNAUTHORIZED),
+    };
+    match auth.verify_token(&token) {
+        Ok(claims) => {
+            if let Some(jti) = claims.jti {
+                auth.revoke_token(&jti);
+            }
+        }
+        Err(_) => return Err(StatusCode::UNAUTHORIZED),
+    }
+
+    Ok((
         StatusCode::OK,
         Json(serde_json::json!({ "status": "logged out" })),
-    )
+    ))
 }
 
 /// GET /api/v1/auth/me

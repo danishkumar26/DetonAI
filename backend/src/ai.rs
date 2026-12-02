@@ -18,6 +18,7 @@ pub struct AiState {
     pub manager: Arc<ProviderManager>,
 }
 
+#[allow(dead_code)]
 impl Clone for AiState {
     fn clone(&self) -> Self {
         Self {
@@ -27,6 +28,7 @@ impl Clone for AiState {
     }
 }
 
+#[allow(dead_code)]
 pub fn routes(state: AiState) -> Router {
     Router::new()
         .route(
@@ -43,7 +45,8 @@ pub fn routes(state: AiState) -> Router {
         .with_state(state)
 }
 
-async fn list_providers(State(state): State<AiState>) -> impl IntoResponse {
+#[allow(dead_code)]
+pub async fn list_providers(State(state): State<AiState>) -> impl IntoResponse {
     let configs = state.manager.list_configs().await;
     // Mask API keys before sending to frontend
     let masked: Vec<_> = configs
@@ -56,7 +59,8 @@ async fn list_providers(State(state): State<AiState>) -> impl IntoResponse {
     (StatusCode::OK, Json(json!({ "providers": masked })))
 }
 
-async fn add_provider(
+#[allow(dead_code)]
+pub async fn add_provider(
     State(state): State<AiState>,
     Json(config): Json<ProviderConfig>,
 ) -> impl IntoResponse {
@@ -69,7 +73,8 @@ async fn add_provider(
     }
 }
 
-async fn test_provider(
+#[allow(dead_code)]
+pub async fn test_provider(
     State(state): State<AiState>,
     Json(payload): Json<serde_json::Value>,
 ) -> impl IntoResponse {
@@ -83,7 +88,8 @@ async fn test_provider(
     }
 }
 
-async fn analyze(
+#[allow(dead_code)]
+pub async fn analyze(
     State(_state): State<AiState>,
     Json(_request): Json<LlmRequest>,
 ) -> impl IntoResponse {
@@ -94,7 +100,8 @@ async fn analyze(
     )
 }
 
-async fn chat(
+#[allow(dead_code)]
+pub async fn chat(
     State(_state): State<AiState>,
     Json(_request): Json<LlmRequest>,
 ) -> impl IntoResponse {
@@ -105,7 +112,8 @@ async fn chat(
     )
 }
 
-async fn list_agents() -> impl IntoResponse {
+#[allow(dead_code)]
+pub async fn list_agents() -> impl IntoResponse {
     let agents = vec![
         "static-analyst",
         "process-analyst",

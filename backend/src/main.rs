@@ -58,16 +58,23 @@ async fn main() -> anyhow::Result<()> {
         }
     };
 
-    // JWT secret from env, with a dev-only fallback that is logged as a warning.
-    let jwt_secret = std::env::var("DETONAI_JWT_SECRET").unwrap_or_else(|_| {
-        tracing::warn!("DETONAI_JWT_SECRET not set; using insecure development default");
-        "dev-secret-change-me".to_string()
-    });
-    let auth_state = Arc::new(auth::AuthState::new(&jwt_secret));
+    // JWT secret from env — required, must be at least 32 characters.
+    let jwt_secret = std::env::var("DETONAI_JWT_SECRET")
+        .map_err(|_| anyhow::anyhow!("DETONAI_JWT_SECRET must be set"))
+        .and_then(|s| {
+            if s.len() < 32 {
+                Err(anyhow::anyhow!(
+                    "DETONAI_JWT_SECRET must be at least 32 characters"
+                ))
+            } else {
+                Ok(s)
+            }
+        })?;
+    let auth_state = Arc::new(auth::AuthState::new(&jwt_secret)?);
 
     // Initialize AI infrastructure
     let router = Arc::new(detonai_ai_orchestrator::ModelRouter::new());
-    let manager = Arc::new(detonai_ai_orchestrator::ProviderManager::new());
+    let _manager = Arc::new(detonai_ai_orchestrator::ProviderManager::new());
 
     // Register default local provider if configured
     if !cfg.llm.providers.is_empty() {
@@ -128,28 +135,30 @@ async fn main() -> anyhow::Result<()> {
         .route("/health", get(health::health))
         .route("/api/v1/system/health", get(health::health))
         .merge(auth::routes(Arc::clone(&auth_state)))
-        .merge(ai::routes(ai::AiState {
-            router: Arc::clone(&router),
-            manager: Arc::clone(&manager),
-        }))
         .merge(analyses::routes())
         .merge(samples::routes())
         .merge(workers::routes());
 
     // Protected routes (require auth)
-    let protected = Router::new()
-        // TODO: add protected sample/analysis/worker write routes here as they are implemented
-        .route_layer(middleware::from_fn_with_state(
-            Arc::clone(&auth_state),
-            auth::auth_middleware,
-        ));
+    let protected = Router::new().route_layer(middleware::from_fn_with_state(
+        Arc::clone(&auth_state),
+        auth::auth_middleware,
+    ));
 
     // Compose: public routes first, then protected.
     let app = Router::new()
         .merge(public)
         .merge(protected)
         .layer(TraceLayer::new_for_http())
-        .layer(CorsLayer::permissive()) // TODO: restrict to allowed origins in production
+        .layer(
+            CorsLayer::new()
+                .allow_origin(tower_http::cors::AllowOrigin::any())
+                .allow_methods([axum::http::Method::GET, axum::http::Method::POST])
+                .allow_headers([
+                    axum::http::header::CONTENT_TYPE,
+                    axum::http::header::AUTHORIZATION,
+                ]),
+        )
         .layer(RequestBodyLimitLayer::new(
             (cfg.analysis.max_file_size_mb * 1024 * 1024) as usize,
         ))

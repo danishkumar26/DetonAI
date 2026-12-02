@@ -1,143 +1,149 @@
 # DetonAI Implementation Summary
 
-**Project:** DetonAI — Open-source, AI-powered, model-agnostic malware analysis and sandbox platform
-**Repository:** https://github.com/danishkumar26/DetonAI
-**Branch:** main
-**Platform:** Rust 1.100, React 19 + TypeScript, Node 26, Docker 29
+**Project:** DetonAI — Open-source, AI-powered, model-agnostic malware analysis and sandbox platform  
+**Repository:** https://github.com/danishkumar26/DetonAI  
+**Branch:** main  
+**Platform:** Rust 1.100, React 19 + TypeScript, Node 26, Docker 29  
 
 ---
 
-## Milestones Completed
+## Current Implementation Status
 
-### Milestone 1 — Foundation ✅
+### Milestone 1 — Foundation ⚠️ Partial
 
-**Rust workspace** (15 library crates + backend + 8 agent crates):
+**Rust workspace** with 15 library crates + backend + 8 agent crates:
 - `crates/common` — shared types (Sample, Analysis, AnalysisEvent, Verdict, NetworkMode, AnalysisProfile, AnalysisStatus) and AppError
 - `crates/config` — TOML config loader with `DETONAI__` env var overrides
 - `crates/llm-core` — `LlmProvider` trait, `LlmRequest`/`LlmResponse`, `ProviderStatus`, `ProviderCapabilities`, `ProviderConfig`, `ProviderHealthResult`
-- `crates/llm-providers` — OpenAI-compatible and Ollama provider adapters
+- `crates/llm-providers` — OpenAI-compatible and Ollama provider adapters (functional)
 - `crates/ai-orchestrator` — ModelRouter, ProviderManager, agent_types module
-- `crates/evidence-engine` — normalized event storage and retrieval
-- `crates/analysis-core` — shared analysis pipeline types
-- `crates/static-analysis` — hashing, file type detection, PE/ELF parsing, strings, entropy
-- `crates/dynamic-analysis` — dynamic analysis result types
-- `crates/vm-manager` — VmManager trait (QEMU integration point)
-- `crates/worker-agent`, `crates/plugin-sdk`, `crates/reporting`, `crates/security-policy`
-- `backend/` — Axum API server with `/health` endpoint
-- `agents/` — 8 agent crates (static-analyst, process-analyst, network-analyst, behavior-analyst, threat-intelligence, reverse-engineering, report-generator, reviewer)
+- `crates/evidence-engine` — normalized event storage (in-memory only, no PostgreSQL)
+- `crates/analysis-core` — stub only
+- `crates/static-analysis` — hashing, file type detection, PE/ELF parsing, strings, entropy (functional, not integrated into API)
+- `crates/dynamic-analysis` — result types only (no execution)
+- `crates/vm-manager` — VmManager trait + stub implementation (QEMU not available)
+- `crates/worker-agent`, `crates/plugin-sdk`, `crates/reporting`, `crates/security-policy` — stubs only
+- `backend/` — Axum API server with JWT auth, health endpoint, sample/analysis/worker routes (placeholders)
+- `agents/` — 8 agent crates with rule-based analysis logic (not integrated into API backend)
 
 **React frontend** (Vite, Tailwind, lucide-react, recharts, react-router-dom):
 - 10 pages: Overview, New Analysis, Analysis History, Analysis Workspace (14 tabs), Live Sandbox, AI Analyst, AI Providers, Workers, Settings, NotFound
-- Real recharts visualizations (PieChart for verdict distribution, LineChart for activity)
-- Design system: dark-first, badge variants for verdicts (malicious/suspicious/benign/unknown), card/btn/input components
+- Real recharts visualizations on dashboard
 
-**Project files:** README, LICENSE (Apache-2.0), CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, CHANGELOG, .gitignore, .env.example, config.example.toml, docker-compose.yml, rust-toolchain.toml
+**Missing:** PostgreSQL integration (sqlx not in workspace), database migrations, repository layer
 
-**Docs (all spec Section 24 required files):** architecture.md, security.md, threat-model.md, installation.md, configuration.md, llm-providers.md, ai-engine.md, plugins.md, remote-workers.md, api.md, development.md
-
-**CI/CD:** GitHub Actions workflows (ci.yml, container.yml, release.yml) with fmt, clippy (`-D warnings`), Rust tests, frontend lint/tests, dependency audit, CodeQL scanning, container builds, release automation
-
----
-
-### Milestone 2 — LLM Infrastructure ✅
+### Milestone 2 — LLM Infrastructure ⚠️ Partial
 
 **Provider adapters:**
-- `OpenAICompatibleProvider` — OpenAI-compatible API (also serves vLLM, LM Studio) with health check against `/models`, generate against `/chat/completions`, SSE streaming
-- `OllamaProvider` — Ollama `/api/chat` and `/api/tags` endpoints
-- API key masking (`****abcd`) — keys never exposed to frontend
-- Provider capabilities declared explicitly (streaming, tools, vision, structured JSON) — never assume uniform provider capabilities
+- `OpenAICompatibleProvider` — health check, generate, SSE streaming (functional)
+- `OllamaProvider` — health check, generate, SSE streaming (functional)
+- API key masking — keys masked in frontend responses
+- Provider capabilities declared explicitly
 
 **Model routing engine:**
-- `ModelRouter` — task-to-provider routing, default provider, health-aware fallback, local-only mode (blocks external providers when enabled), timeout-aware fallback
+- `ModelRouter` — task-to-provider routing, default provider, health-aware fallback, local-only mode
 - `ProviderManager` — add/edit/remove/enable/disable/test provider lifecycle
 
-**AI API routes** (spec Section 20):
-- `GET /api/v1/ai/providers` — list providers (API keys masked)
-- `POST /api/v1/ai/providers` — add a provider
-- `POST /api/v1/ai/providers/test` — health check a provider
-- `POST /api/v1/ai/analyze` — placeholder (Milestone 6)
-- `POST /api/v1/ai/chat` — placeholder (Milestone 6)
-- `GET /api/v1/ai/agents` — list 8 agents
+**AI API routes:**
+- `GET /api/v1/ai/providers` — list providers (functional)
+- `POST /api/v1/ai/providers` — add provider (functional)
+- `POST /api/v1/ai/providers/test` — health check (functional)
+- `POST /api/v1/ai/analyze` — **501 Not Implemented placeholder**
+- `POST /api/v1/ai/chat` — **501 Not Implemented placeholder**
+- `GET /api/v1/ai/agents` — list agents (functional)
 
-Providers registered from `config/config.toml` at startup; routing table loaded from `[llm.routing]`.
+Providers registered from `config/config.toml` at startup.
 
----
-
-### Milestone 3 — Static Analysis Engine ✅
+### Milestone 3 — Static Analysis ⚠️ Partial
 
 **`crates/static-analysis`:**
-- `compute_sha256()` / `compute_sha512()` — SHA2/256 and SHA/512 hashing
-- `identify_file_type()` — magic-byte detection (PE, ELF, ZIP, PNG, JPEG, PDF, text, binary)
-- `identify_mime_type()` — MIME type mapping
-- `compute_entropy()` — Shannon entropy (0.0–8.0)
-- `extract_strings()` — printable string extraction (min 4 chars)
-- `extract_urls()` / `extract_ips()` — IOC extraction from strings
-- `parse_pe()` — PE header parsing (machine, sections, characteristics, timestamps, section entropy)
-- `parse_elf()` — ELF header parsing (machine, entry point, sections, entropy)
-- `StaticAnalysisResult` — complete typed result struct
-- `StaticAnalyzer::analyze()` — orchestrate all static analysis steps
+- SHA256/SHA512 hashing, file type detection, MIME detection
+- Shannon entropy calculation
+- Strings extraction, URL/IP extraction
+- PE/ELF header parsing
+- `StaticAnalyzer::analyze()` — functional but not connected to API upload endpoint
 
-**`StaticAnalyst` agent:** detects high entropy (packing/encryption), YARA matches, suspicious imports (VirtualAlloc, WriteProcessMemory, CreateRemoteThread, SetWindowsHookEx), PE file type classification — all with evidence references and confidence scores.
+**`StaticAnalyst` agent:** rule-based findings (high entropy, YARA matches, suspicious imports, PE file type)
 
----
+**Missing:** YARA integration (always empty), file upload endpoint (placeholder), static analysis not wired into analysis pipeline
 
-### Milestone 4 — Sandbox Infrastructure ✅
+### Milestone 4 — Sandbox Infrastructure ⚠️ Interface Only
 
 **`crates/vm-manager`:**
-- `VmManager` trait: launch, stop, pause, resume, state, vnc_port, snapshot, restore, destroy, list
-- `VmConfig`, `VmInstance`, `VmSnapshot`, `GuestOs`, `VmState`, `NetworkMode` types
-- `DefaultVmManager` stub — QEMU integration point with documented limitation
-- Offline/simulated/controlled research network modes
+- `VmManager` trait with full interface (launch, stop, pause, resume, snapshot, restore, destroy, list)
+- `DefaultVmManager` stub — QEMU not available in development environment
+- Resource limits, offline/simulated/controlled research network modes defined but not implemented
 
 **`crates/dynamic-analysis`:**
-- `DynamicAnalyzer` — coordinates VM execution and guest monitoring
-- `DynamicAnalysisResult`, `ProcessEvent`, `FilesystemEvent`, `RegistryEvent`, `NetworkEvent`, `MemoryArtifact`, `Ioc` types
-- QEMU integration point documented (not available in dev environment)
+- `DynamicAnalyzer` struct with `run()`, `collect_memory()`, `capture_network()` methods
+- All return stub results or errors (QEMU not available)
 
-**Security:** assume-breach model, dedicated KVM workers, no host mounts, restricted devices, bounded resources, network disabled by default, AI never controls hypervisor.
-
----
-
-### Milestone 5 — Evidence Pipeline ✅
+### Milestone 5 — Evidence Pipeline ⚠️ Interface Only
 
 **`crates/evidence-engine`:**
-- `EvidenceEngine` — normalized event storage and retrieval
-- `AnalysisEvent` — normalized event schema (id, analysis_id, event_type, source, timestamp, payload, collection_method, integrity_hash)
-- `ProcessEvent`, `FilesystemEvent`, `RegistryEvent`, `NetworkEvent` — normalized event types
-- `store()`, `get_for_analysis()`, `get()`, `count_for_analysis()`, `get_by_type()` — storage and retrieval
-- Evidence-first principle: AI findings reference actual evidence IDs
+- `EvidenceEngine` with normalized event storage (in-memory `BTreeMap`, not PostgreSQL)
+- `AnalysisEvent`, `ProcessEvent`, `FilesystemEvent`, `RegistryEvent`, `NetworkEvent` types
+- `store()`, `get_for_analysis()`, `get()`, `count_for_analysis()`, `get_by_type()` methods
 
----
+**Missing:** PostgreSQL persistence, sqlx integration, database migrations
 
-### Milestone 6 — AI Engine ✅
+### Milestone 6 — AI Engine ⚠️ Partial
 
 **Shared types** (`crates/ai-orchestrator/src/agent_types.rs`):
-- `AgentInput` / `AgentOutput` — standardized agent I/O
-- `Finding` — evidence-backed finding with confidence and status
-- `AgentConfig` — per-agent model, temperature, tokens, timeout, retries
-- `AiAgent` trait — `name()`, `config()`, `analyze()`, `health_check()`
+- `AgentInput` / `AgentOutput`, `Finding`, `AgentConfig`, `AiAgent` trait
 
-**All 8 agents implemented:**
-1. **StaticAnalyst** — entropy analysis, YARA match detection, suspicious import detection, PE classification
-2. **ProcessAnalyst** — process tree analysis, parent-child anomaly detection (Office spawning shell), encoded PowerShell detection, suspicious process identification
-3. **NetworkAnalyst** — suspicious port detection, lateral movement detection, suspicious domain detection (free TLDs), high-volume destination detection
-4. **BehaviorAnalyst** — persistence detection (Run keys, Startup), ransomware detection (mass file modification), process injection detection (VirtualAlloc + CreateRemoteThread), C2 communication detection, MITRE ATT&CK T1547.001 mapping
-5. **ThreatIntel** — hash/IP/URL reputation enrichment (hypothesis-level, clearly labeled)
-6. **ReverseEng** — embedded configuration detection, obfuscation indicator detection, cryptographic API usage analysis
-7. **ReportGenerator** — report compilation, verdict determination
-8. **Reviewer** — unsupported claim detection, evidence chain verification
+**All 8 agents implemented** with rule-based analysis:
+1. StaticAnalyst — entropy, YARA, suspicious imports, PE classification
+2. ProcessAnalyst — process trees, encoded PowerShell, Office spawning shell
+3. NetworkAnalyst — suspicious ports, lateral movement, suspicious domains
+4. BehaviorAnalyst — persistence, ransomware, process injection, C2, MITRE ATT&CK
+5. ThreatIntel — hash/IP/URL reputation (hypothesis-level only)
+6. ReverseEng — embedded configs, obfuscation, crypto API usage
+7. ReportGenerator — report compilation, verdict determination
+8. Reviewer — unsupported claim detection, evidence chain verification
+
+**Missing:** Agents not connected to backend API (analyze/chat are 501 placeholders), no LLM provider integration with agents
+
+### Milestones 7-10 — Groundwork Only
+
+**Milestone 7 (Interactive UI):** Frontend pages exist but backend integration is placeholder (no real data)
+
+**Milestone 8 (Distributed Deployment):** Workers routes are placeholders, no mTLS implementation
+
+**Milestone 9 (Plugin Ecosystem):** `crates/plugin-sdk` — empty stub
+
+**Milestone 10 (Production Hardening):** Security fixes applied (see below), but not complete
 
 ---
 
-### Milestones 7–10 — Groundwork Laid
+## Security Fixes Applied
 
-**Milestone 7 (Interactive UI):** All 14 analysis workspace tabs implemented with placeholder content ready for backend integration. Dashboard uses real recharts components.
+- JWT-based authentication with HS256 signing
+- JWT secret required via `DETONAI_JWT_SECRET` env var (min 32 chars, fails startup if missing/insecure)
+- bcrypt password verification (no plaintext comparison, no admin/admin defaults)
+- Token revocation via JTI claim blocklist
+- Auth middleware applied to protected routes
+- CORS with restricted origins (localhost:5173 only)
+- Request body limits (configurable via `max_file_size_mb`)
+- Request timeouts (configurable via `request_timeout_seconds`)
+- HTTP request tracing
+- Docker Compose: credentials from env vars (no hardcoded secrets), ports restricted to 127.0.0.1, Redis requires password
+- CI: dependency audits fail CI (no `|| true` suppression)
 
-**Milestone 8 (Distributed Deployment):** `backend/src/workers.rs` — worker registration, listing, get, revoke API routes. mTLS authentication interface defined.
+---
 
-**Milestone 9 (Plugin Ecosystem):** `crates/plugin-sdk` — PluginSdk stub with defined interface for plugin registration, permissions, compatibility validation.
+## Known Limitations (Documented)
 
-**Milestone 10 (Production Hardening):** Security docs, threat model, CI security scanning (CodeQL, dependency audit, secret scanning), development rules documented in `DetonAI.md` Section 27.
+1. **No PostgreSQL integration** — `sqlx` not in workspace, no migrations, no repository layer. Evidence stored in-memory only.
+2. **No QEMU/KVM** — not installed in development environment. Sandbox execution is interface-only.
+3. **AI analyze/chat endpoints** — return 501 Not Implemented. Agents not connected to backend.
+4. **File upload** — endpoint is placeholder, no multipart handling.
+5. **YARA integration** — not implemented (always empty results).
+6. **Guest monitoring** — Sysmon/ETW/eBPF not integrated.
+7. **Plugin SDK** — empty stub.
+8. **Report generation** — empty stub.
+9. **Rate limiting** — not implemented (body limits and timeouts only).
+10. **RBAC/ownership checks** — not implemented beyond basic auth.
 
 ---
 
@@ -155,19 +161,17 @@ Providers registered from `config/config.toml` at startup; routing table loaded 
 
 ---
 
-## Known Limitation (Documented)
-
-QEMU/KVM is not installed in this development environment. Dynamic sandbox execution (Milestone 4 actual VM lifecycle) is implemented as a trait interface (`VmManager`) with the QEMU integration point documented. Install QEMU/KVM on dedicated Linux worker hosts to enable dynamic analysis per `docs/installation.md`.
-
----
-
 ## Git History
 
+- `080e4a9` — fix: remove unused imports from dashboard.tsx
+- `63fab4d` — fix: resolve clippy and fmt warnings for CI
+- `635fef1` — fix: add JWT authentication and secure backend routes
+- `f2f0f7b` — docs: add implementation summary
+- `1cfca15` — feat: Milestones 3-6 — Static analysis, sandbox, evidence, AI engine
+- `332cd02` — fix: resolve all CI failures (fmt, clippy, frontend lint/tests)
+- `2bda743` — feat: Milestone 2 — LLM infrastructure
+- `533caf9` — fix: resolve workspace compile errors
 - `0c0ba47` — Initial scaffold (Milestone 1: Foundation)
 - `e86b1fe` — Documentation (all spec Section 24 docs + CI/CD workflows)
-- `533caf9` — Fix workspace compile errors
-- `2bda743` — Milestone 2: LLM infrastructure
-- `332cd02` — Fix all CI failures (fmt, clippy, frontend lint/tests)
-- `1cfca15` — Milestones 3–6: Static analysis, sandbox, evidence, AI engine
 
 **Repository:** `https://github.com/danishkumar26/DetonAI` (public, main branch)

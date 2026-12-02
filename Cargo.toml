@@ -46,6 +46,7 @@ toml = "0.8"
 config = "0.14"
 
 # Auth / security
+bcrypt = "0.13"
 jsonwebtoken = "8"
 tower = "0.5"
 tower-http = { version = "0.5", features = ["timeout", "trace", "cors", "limit"] }
