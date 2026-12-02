@@ -5,12 +5,8 @@ import {
   ShieldCheck,
   Terminal,
   Zap,
-  PieChart as PieChartIcon,
-  LineChart as LineChartIcon,
 } from 'lucide-react'
 import {
-  BarChart,
-  Bar,
   PieChart,
   Pie,
   Cell,
