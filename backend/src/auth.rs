@@ -5,14 +5,14 @@
 //! Bearer <token>` header. Claims include user ID, username, role, and tenant.
 
 use axum::{
+    Router,
     extract::{Request, State},
-    http::{header, StatusCode},
+    http::{StatusCode, header},
     middleware::Next,
     response::{IntoResponse, Json},
     routing::get,
-    Router,
 };
-use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -27,12 +27,12 @@ pub struct AuthState {
 /// Claims embedded in the JWT.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Claims {
-    pub sub: String,       // user ID
+    pub sub: String, // user ID
     pub username: String,
-    pub role: String,      // "admin", "analyst", "viewer"
+    pub role: String, // "admin", "analyst", "viewer"
     pub tenant_id: String,
-    pub exp: usize,        // expiration (unix seconds)
-    pub iat: usize,        // issued at
+    pub exp: usize, // expiration (unix seconds)
+    pub iat: usize, // issued at
 }
 
 /// Login request body.
@@ -67,10 +67,14 @@ impl AuthState {
         }
     }
 
-    pub fn create_token(&self, user_id: &str, username: &str, role: &str, tenant_id: &str) -> anyhow::Result<String> {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)?
-            .as_secs() as usize;
+    pub fn create_token(
+        &self,
+        user_id: &str,
+        username: &str,
+        role: &str,
+        tenant_id: &str,
+    ) -> anyhow::Result<String> {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as usize;
         let claims = Claims {
             sub: user_id.to_string(),
             username: username.to_string(),
@@ -84,7 +88,11 @@ impl AuthState {
     }
 
     pub fn verify_token(&self, token: &str) -> anyhow::Result<Claims> {
-        let token_data = decode::<Claims>(token, &self.decoding_key, &Validation::new(Algorithm::HS256))?;
+        let token_data = decode::<Claims>(
+            token,
+            &self.decoding_key,
+            &Validation::new(Algorithm::HS256),
+        )?;
         Ok(token_data.claims)
     }
 }
@@ -92,11 +100,8 @@ impl AuthState {
 /// Extract bearer token from Authorization header.
 fn extract_bearer_token(headers: &axum::http::HeaderMap) -> Option<String> {
     let auth = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    if auth.starts_with("Bearer ") {
-        Some(auth[7..].to_string())
-    } else {
-        None
-    }
+    auth.strip_prefix("Bearer ")
+        .map(|stripped| stripped.to_string())
 }
 
 /// Auth middleware: requires a valid JWT on protected routes.
@@ -150,7 +155,8 @@ async fn login(
     // For now, accept a single admin user from env `DETONAI_ADMIN_USER` /
     // `DETONAI_ADMIN_PASSWORD` (or default admin/admin for first setup).
     let expected_user = std::env::var("DETONAI_ADMIN_USER").unwrap_or_else(|_| "admin".to_string());
-    let expected_pass = std::env::var("DETONAI_ADMIN_PASSWORD").unwrap_or_else(|_| "admin".to_string());
+    let expected_pass =
+        std::env::var("DETONAI_ADMIN_PASSWORD").unwrap_or_else(|_| "admin".to_string());
 
     if payload.username != expected_user || payload.password != expected_pass {
         return Err(StatusCode::UNAUTHORIZED);
@@ -173,7 +179,10 @@ async fn login(
 /// POST /api/v1/auth/logout
 async fn logout() -> impl IntoResponse {
     // Stateless JWT: logout is client-side (discard token).
-    (StatusCode::OK, Json(serde_json::json!({ "status": "logged out" })))
+    (
+        StatusCode::OK,
+        Json(serde_json::json!({ "status": "logged out" })),
+    )
 }
 
 /// GET /api/v1/auth/me
