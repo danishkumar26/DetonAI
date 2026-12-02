@@ -5,7 +5,7 @@ use axum::{
     extract::{Json, State},
     http::StatusCode,
     response::IntoResponse,
-    routing::{get, post},
+    routing::get,
 };
 use serde_json::json;
 use std::sync::Arc;
@@ -33,9 +33,9 @@ pub fn routes(state: AiState) -> Router {
             "/api/v1/ai/providers",
             get(list_providers).post(add_provider),
         )
-        .route("/api/v1/ai/providers/test", post(test_provider))
-        .route("/api/v1/ai/analyze", post(analyze))
-        .route("/api/v1/ai/chat", post(chat))
+        .route("/api/v1/ai/providers/test", axum::routing::post(test_provider))
+        .route("/api/v1/ai/analyze", axum::routing::post(analyze))
+        .route("/api/v1/ai/chat", axum::routing::post(chat))
         .route("/api/v1/ai/agents", get(list_agents))
         .with_state(state)
 }

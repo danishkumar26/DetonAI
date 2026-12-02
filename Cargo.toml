@@ -45,6 +45,13 @@ chrono = { version = "0.4", features = ["serde"] }
 toml = "0.8"
 config = "0.14"
 
+# Auth / security
+jsonwebtoken = "8"
+bcrypt = "0.13"
+rand = "0.8"
+tower = "0.5"
+tower-http = { version = "0.5", features = ["timeout", "trace", "cors", "limit"] }
+
 sha2 = "0.10"
 regex = "1.10"
 

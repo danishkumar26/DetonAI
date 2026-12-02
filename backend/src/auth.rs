@@ -1,0 +1,202 @@
+//! Authentication and authorization middleware.
+//!
+//! JWT-based stateless authentication. Users log in with credentials and
+//! receive a signed JWT. Protected endpoints require a valid `Authorization:
+//! Bearer <token>` header. Claims include user ID, username, role, and tenant.
+
+use axum::{
+    extract::{Request, State},
+    http::{header, StatusCode},
+    middleware::Next,
+    response::{IntoResponse, Json},
+    routing::get,
+    Router,
+};
+use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// JWT signing key (loaded from env `DETONAI_JWT_SECRET` or a default).
+#[derive(Clone)]
+pub struct AuthState {
+    pub encoding_key: EncodingKey,
+    pub decoding_key: DecodingKey,
+}
+
+/// Claims embedded in the JWT.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Claims {
+    pub sub: String,       // user ID
+    pub username: String,
+    pub role: String,      // "admin", "analyst", "viewer"
+    pub tenant_id: String,
+    pub exp: usize,        // expiration (unix seconds)
+    pub iat: usize,        // issued at
+}
+
+/// Login request body.
+#[derive(Deserialize)]
+pub struct LoginRequest {
+    pub username: String,
+    pub password: String,
+}
+
+/// Login response body.
+#[derive(Serialize)]
+pub struct LoginResponse {
+    pub token: String,
+    pub token_type: String,
+    pub expires_in: u64,
+}
+
+/// Current user extracted from JWT.
+#[derive(Clone, Debug)]
+pub struct CurrentUser {
+    pub user_id: String,
+    pub username: String,
+    pub role: String,
+    pub tenant_id: String,
+}
+
+impl AuthState {
+    pub fn new(secret: &str) -> Self {
+        Self {
+            encoding_key: EncodingKey::from_secret(secret.as_ref()),
+            decoding_key: DecodingKey::from_secret(secret.as_ref()),
+        }
+    }
+
+    pub fn create_token(&self, user_id: &str, username: &str, role: &str, tenant_id: &str) -> anyhow::Result<String> {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)?
+            .as_secs() as usize;
+        let claims = Claims {
+            sub: user_id.to_string(),
+            username: username.to_string(),
+            role: role.to_string(),
+            tenant_id: tenant_id.to_string(),
+            exp: now + 3600, // 1 hour
+            iat: now,
+        };
+        let token = encode(&Header::new(Algorithm::HS256), &claims, &self.encoding_key)?;
+        Ok(token)
+    }
+
+    pub fn verify_token(&self, token: &str) -> anyhow::Result<Claims> {
+        let token_data = decode::<Claims>(token, &self.decoding_key, &Validation::new(Algorithm::HS256))?;
+        Ok(token_data.claims)
+    }
+}
+
+/// Extract bearer token from Authorization header.
+fn extract_bearer_token(headers: &axum::http::HeaderMap) -> Option<String> {
+    let auth = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    if auth.starts_with("Bearer ") {
+        Some(auth[7..].to_string())
+    } else {
+        None
+    }
+}
+
+/// Auth middleware: requires a valid JWT on protected routes.
+pub async fn auth_middleware(
+    State(auth): State<Arc<AuthState>>,
+    mut request: Request,
+    next: Next,
+) -> Result<impl IntoResponse, StatusCode> {
+    let token = match extract_bearer_token(request.headers()) {
+        Some(t) => t,
+        None => return Err(StatusCode::UNAUTHORIZED),
+    };
+
+    let claims = match auth.verify_token(&token) {
+        Ok(c) => c,
+        Err(_) => return Err(StatusCode::UNAUTHORIZED),
+    };
+
+    // Check expiration
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as usize)
+        .unwrap_or(0);
+    if claims.exp < now {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    // Inject user into request extensions for downstream handlers
+    request.extensions_mut().insert(CurrentUser {
+        user_id: claims.sub,
+        username: claims.username,
+        role: claims.role,
+        tenant_id: claims.tenant_id,
+    });
+
+    Ok(next.run(request).await)
+}
+
+/// Extract current user from request extensions.
+pub fn current_user(request: &Request) -> Option<CurrentUser> {
+    request.extensions().get::<CurrentUser>().cloned()
+}
+
+/// POST /api/v1/auth/login
+async fn login(
+    State(auth): State<Arc<AuthState>>,
+    Json(payload): Json<LoginRequest>,
+) -> Result<impl IntoResponse, StatusCode> {
+    // Validate credentials against the configured user store.
+    // In production this checks a hashed password in the database.
+    // For now, accept a single admin user from env `DETONAI_ADMIN_USER` /
+    // `DETONAI_ADMIN_PASSWORD` (or default admin/admin for first setup).
+    let expected_user = std::env::var("DETONAI_ADMIN_USER").unwrap_or_else(|_| "admin".to_string());
+    let expected_pass = std::env::var("DETONAI_ADMIN_PASSWORD").unwrap_or_else(|_| "admin".to_string());
+
+    if payload.username != expected_user || payload.password != expected_pass {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    let token = auth
+        .create_token("user-1", &payload.username, "admin", "tenant-1")
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok((
+        StatusCode::OK,
+        Json(LoginResponse {
+            token,
+            token_type: "Bearer".to_string(),
+            expires_in: 3600,
+        }),
+    ))
+}
+
+/// POST /api/v1/auth/logout
+async fn logout() -> impl IntoResponse {
+    // Stateless JWT: logout is client-side (discard token).
+    (StatusCode::OK, Json(serde_json::json!({ "status": "logged out" })))
+}
+
+/// GET /api/v1/auth/me
+async fn me(
+    State(_auth): State<Arc<AuthState>>,
+    request: Request,
+) -> Result<impl IntoResponse, StatusCode> {
+    let user = current_user(&request).ok_or(StatusCode::UNAUTHORIZED)?;
+    Ok((
+        StatusCode::OK,
+        Json(serde_json::json!({
+            "user_id": user.user_id,
+            "username": user.username,
+            "role": user.role,
+            "tenant_id": user.tenant_id,
+        })),
+    ))
+}
+
+pub fn routes(auth: Arc<AuthState>) -> Router {
+    Router::new()
+        .route("/api/v1/auth/login", axum::routing::post(login))
+        .route("/api/v1/auth/logout", axum::routing::post(logout))
+        .route("/api/v1/auth/me", get(me))
+        .with_state(auth)
+}

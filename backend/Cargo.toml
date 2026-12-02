@@ -18,3 +18,8 @@ detonai-llm-core = { path = "../crates/llm-core" }
 detonai-llm-providers = { path = "../crates/llm-providers" }
 detonai-ai-orchestrator = { path = "../crates/ai-orchestrator" }
 anyhow = { workspace = true }
+jsonwebtoken = { workspace = true }
+bcrypt = { workspace = true }
+rand = { workspace = true }
+tower-http = { workspace = true }
+tower = { workspace = true }
