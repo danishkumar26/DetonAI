@@ -11,12 +11,12 @@ pub struct AnalysisState;
 pub fn routes() -> Router {
     let reads = Router::new()
         .route("/api/v1/analyses", get(list_analyses))
-        .route("/api/v1/analyses/:id", get(get_analysis))
-        .route("/api/v1/analyses/:id/events", get(get_analysis_events));
+        .route("/api/v1/analyses/{id}", get(get_analysis))
+        .route("/api/v1/analyses/{id}/events", get(get_analysis_events));
     let writes = Router::new()
         .route("/api/v1/analyses", axum::routing::post(create_analysis))
         .route(
-            "/api/v1/analyses/:id",
+            "/api/v1/analyses/{id}",
             axum::routing::delete(cancel_analysis),
         )
         .route_layer(middleware::from_fn(crate::auth::analyst_middleware));

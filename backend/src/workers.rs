@@ -11,10 +11,10 @@ pub struct WorkerState;
 pub fn routes() -> Router {
     let reads = Router::new()
         .route("/api/v1/workers", get(list_workers))
-        .route("/api/v1/workers/:id", get(get_worker));
+        .route("/api/v1/workers/{id}", get(get_worker));
     let writes = Router::new()
         .route("/api/v1/workers", axum::routing::post(register_worker))
-        .route("/api/v1/workers/:id", axum::routing::delete(revoke_worker))
+        .route("/api/v1/workers/{id}", axum::routing::delete(revoke_worker))
         .route_layer(middleware::from_fn(crate::auth::admin_middleware));
     reads.merge(writes)
 }

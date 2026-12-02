@@ -11,8 +11,8 @@ pub struct SampleState;
 pub fn routes() -> Router {
     let reads = Router::new()
         .route("/api/v1/samples", get(list_samples))
-        .route("/api/v1/samples/:id", get(get_sample))
-        .route("/api/v1/samples/:id/metadata", get(get_sample_metadata));
+        .route("/api/v1/samples/{id}", get(get_sample))
+        .route("/api/v1/samples/{id}/metadata", get(get_sample_metadata));
     let writes = Router::new()
         .route("/api/v1/samples", axum::routing::post(upload_sample))
         .route_layer(middleware::from_fn(crate::auth::analyst_middleware));
