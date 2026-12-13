@@ -9,8 +9,8 @@ pub struct SampleState;
 pub fn routes() -> Router {
     Router::new()
         .route("/api/v1/samples", get(list_samples).post(upload_sample))
-        .route("/api/v1/samples/:id", get(get_sample))
-        .route("/api/v1/samples/:id/metadata", get(get_sample_metadata))
+        .route("/api/v1/samples/{id}", get(get_sample))
+        .route("/api/v1/samples/{id}/metadata", get(get_sample_metadata))
 }
 
 async fn list_samples() -> impl IntoResponse {

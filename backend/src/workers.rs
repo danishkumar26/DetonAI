@@ -9,7 +9,7 @@ pub struct WorkerState;
 pub fn routes() -> Router {
     Router::new()
         .route("/api/v1/workers", get(list_workers).post(register_worker))
-        .route("/api/v1/workers/:id", get(get_worker).delete(revoke_worker))
+        .route("/api/v1/workers/{id}", get(get_worker).delete(revoke_worker))
 }
 
 async fn list_workers() -> impl IntoResponse {

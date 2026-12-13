@@ -260,9 +260,16 @@ async fn me(
     ))
 }
 
+/// Public auth routes (no auth required): login — this is how you obtain a token.
 pub fn routes(auth: Arc<AuthState>) -> Router {
     Router::new()
         .route("/api/v1/auth/login", axum::routing::post(login))
+        .with_state(auth)
+}
+
+/// Protected auth routes (require a valid JWT): logout and /me.
+pub fn protected_routes(auth: Arc<AuthState>) -> Router {
+    Router::new()
         .route("/api/v1/auth/logout", axum::routing::post(logout))
         .route("/api/v1/auth/me", get(me))
         .with_state(auth)

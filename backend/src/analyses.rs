@@ -10,10 +10,10 @@ pub fn routes() -> Router {
     Router::new()
         .route("/api/v1/analyses", get(list_analyses).post(create_analysis))
         .route(
-            "/api/v1/analyses/:id",
+            "/api/v1/analyses/{id}",
             get(get_analysis).delete(cancel_analysis),
         )
-        .route("/api/v1/analyses/:id/events", get(get_analysis_events))
+        .route("/api/v1/analyses/{id}/events", get(get_analysis_events))
 }
 
 async fn list_analyses() -> impl IntoResponse {
